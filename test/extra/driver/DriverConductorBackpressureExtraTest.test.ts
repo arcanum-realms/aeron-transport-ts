@@ -7,6 +7,7 @@ import { CachedNanoClock } from '../../../src/agrona/concurrent/CachedNanoClock.
 import { OneToOneConcurrentArrayQueue } from '../../../src/agrona/concurrent/OneToOneConcurrentArrayQueue.js';
 import { Configuration } from '../../../src/driver/Configuration.js';
 import type { SubscriptionLink } from '../../../src/driver/SubscriptionLink.js';
+import { NetworkSubscriptionLink } from '../../../src/driver/NetworkSubscriptionLink.js';
 import type { ReceiveChannelEndpoint } from '../../../src/driver/media/ReceiveChannelEndpoint.js';
 import { InetSocketAddress } from '../../../src/driver/jdkNet.js';
 import { PublicationImage } from '../../../src/driver/PublicationImage.js';
@@ -401,6 +402,37 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         expect(imageState(image)).toBe(PublicationImage.State.LINGER);
         expect(unavailable).toHaveBeenCalledTimes(1);
         expect(sizeOf(queue)).toBeGreaterThanOrEqual(1); // the cool down removal (and the close of the endpoint)
+        expect(errors).toEqual([]);
+    });
+
+    // mutation: responseSetup offers to the receiver without the room check
+    it('a response setup while the receiver queue is full waits for the next one and then adds the subscription once Regression', () => {
+        newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
+        const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
+        const registrationId = driverProxy.addSubscription(
+            'aeron:udp?control-mode=response|control=127.0.0.1:30400',
+            5000,
+        );
+        settle();
+        const link = conductor.subscriptionLinks[0] as NetworkSubscriptionLink;
+        drain(queue);
+        fill(queue);
+
+        conductor.responseSetup(registrationId, 7);
+
+        expect(link.responseSetupState()).toBe(NetworkSubscriptionLink.ResponseSetupState.PENDING);
+        expect(link.hasSessionId()).toBe(false);
+
+        drain(queue);
+        conductor.responseSetup(registrationId, 7);
+
+        expect(link.responseSetupState()).toBe(NetworkSubscriptionLink.ResponseSetupState.COMPLETE);
+        expect(link.sessionId()).toBe(7);
+        expect(sizeOf(queue)).toBe(1);
+
+        // the setup that is asked for again while the queue is full is dropped, not thrown
+        fill(queue);
+        expect(() => conductor.responseSetup(registrationId, 7)).not.toThrow();
         expect(errors).toEqual([]);
     });
 });

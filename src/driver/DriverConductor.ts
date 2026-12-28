@@ -511,6 +511,12 @@ export class DriverConductor implements Agent {
     }
 
     public responseSetup(responseCorrelationId: number, responseSessionId: number): void {
+        // Both branches below offer one command to the receiver: with no room nothing is changed, and the image of the
+        // requester's peer sends the response setup again on its next status message timeout (spec D42, D55).
+        if (!this.receiverQueueHasRoom(1)) {
+            return;
+        }
+
         for (const subscriptionLink of this.subscriptionLinks) {
             if (
                 subscriptionLink.registrationId() === responseCorrelationId &&

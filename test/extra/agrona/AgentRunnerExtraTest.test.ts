@@ -6,15 +6,29 @@ import type { Agent } from '../../../src/agrona/concurrent/Agent.js';
 import { AgentRunner, NODE_SCHEDULER } from '../../../src/agrona/concurrent/AgentRunner.js';
 import { AgentTerminationException } from '../../../src/agrona/concurrent/AgentTerminationException.js';
 import { BackoffIdleStrategy } from '../../../src/agrona/concurrent/BackoffIdleStrategy.js';
+import type { IdleStrategy } from '../../../src/agrona/concurrent/IdleStrategy.js';
+import type { NanoClock } from '../../../src/agrona/concurrent/NanoClock.js';
 import { NoOpIdleStrategy } from '../../../src/agrona/concurrent/NoOpIdleStrategy.js';
 import { SleepingIdleStrategy } from '../../../src/agrona/concurrent/SleepingIdleStrategy.js';
+import { SystemNanoClock } from '../../../src/agrona/concurrent/SystemNanoClock.js';
 import { AtomicCounter } from '../../../src/agrona/concurrent/status/AtomicCounter.js';
-import { RuntimeException } from '../../../src/agrona/jdk.js';
+import { IllegalArgumentException, RuntimeException } from '../../../src/agrona/jdk.js';
 import { InterruptedException, JavaError, Thread } from '../../../src/agrona/jdkLang.js';
 import { ManualScheduler } from '../../support/ManualScheduler.js';
 import { mockAgent as createMockAgent, mockErrorHandler as createMockErrorHandler } from '../../support/MockAgent.js';
 import type { MockAgent, MockErrorHandler } from '../../support/MockAgent.js';
 import { mock } from '../../support/Mockito.js';
+
+/** A clock that stands still unless the test moves it, and counts how often it is read. */
+class ManualNanoClock implements NanoClock {
+    public now = 5_000;
+    public reads = 0;
+
+    public nanoTime(): number {
+        this.reads++;
+        return this.now;
+    }
+}
 
 describe('AgentRunnerExtra', () => {
     let errorHandler: MockErrorHandler;
@@ -29,7 +43,8 @@ describe('AgentRunnerExtra', () => {
     });
 
     function newRunner(idleStrategy = new NoOpIdleStrategy(), counter: AtomicCounter | null = null): AgentRunner {
-        return new AgentRunner(idleStrategy, errorHandler, counter, agent, scheduler);
+        // time stands still, so that only the cycle limit ends a task, however slow the host is
+        return new AgentRunner(idleStrategy, errorHandler, counter, agent, scheduler, new ManualNanoClock());
     }
 
     it('runStartsTheAgentAndSchedulesTheFirstCycleOnImmediate', () => {
@@ -576,5 +591,223 @@ describe('AgentRunnerExtra', () => {
         await done;
 
         expect(events).toEqual(['cycle 1', 'cycle 2', 'cycle 3']);
+    });
+
+    describe('taskBudget', () => {
+        let clock: ManualNanoClock;
+        let cycles: number;
+
+        beforeEach(() => {
+            clock = new ManualNanoClock();
+            cycles = 0;
+        });
+
+        function newBudgetRunner(idleStrategy: IdleStrategy = new NoOpIdleStrategy()): AgentRunner {
+            return new AgentRunner(idleStrategy, errorHandler, null, agent, scheduler, clock);
+        }
+
+        function busyFor(cycleNs: number): void {
+            agent.doWork.mockImplementation(() => {
+                cycles++;
+                clock.now += cycleNs;
+                return 1;
+            });
+        }
+
+        /** Run one task of the runner and return the duty cycles and the clock reads it made. */
+        function runTask(): [number, number] {
+            const cyclesBefore = cycles;
+            const readsBefore = clock.reads;
+            scheduler.runSteps(1);
+            return [cycles - cyclesBefore, clock.reads - readsBefore];
+        }
+
+        it('theDefaultBudgetIsTwoMilliseconds', () => {
+            expect(AgentRunner.DEFAULT_TASK_BUDGET_NS).toBe(2_000_000);
+            expect(newBudgetRunner().taskBudgetNs()).toBe(AgentRunner.DEFAULT_TASK_BUDGET_NS);
+        });
+
+        it('aTaskEndsWhenItsBudgetIsUsedUpBeforeTheCycleLimit', () => {
+            busyFor(500_000);
+            const runner = newBudgetRunner();
+            runner.run();
+
+            for (let task = 0; task < 3; task++) {
+                // one read at the start of the task and one after each of the four cycles
+                expect(runTask()).toEqual([4, 5]);
+                expect(scheduler.pendingImmediates()).toBe(1);
+                expect(scheduler.pendingTimers()).toBe(0);
+                clock.now += 1_000_000_000; // the time between two tasks is not part of either
+            }
+
+            runner.close();
+        });
+
+        it('aTaskEndsAtTheCycleLimitBeforeItsBudgetIsUsedUp', () => {
+            busyFor(1_000);
+            const runner = newBudgetRunner();
+            runner.run();
+
+            // no read after the last cycle: the task ends anyway
+            const limit = AgentRunner.MAX_BATCHED_DUTY_CYCLES;
+            expect(runTask()).toEqual([limit, limit]);
+            expect(runTask()).toEqual([limit, limit]);
+
+            runner.close();
+        });
+
+        it('aBudgetOfZeroIsOneCycleForEachTaskAndDoesNotReadTheClock', () => {
+            busyFor(0);
+            const runner = newBudgetRunner().taskBudgetNs(0);
+            runner.run();
+
+            for (let task = 0; task < 3; task++) {
+                expect(runTask()).toEqual([1, 0]);
+                expect(scheduler.pendingImmediates()).toBe(1);
+            }
+
+            runner.close();
+        });
+
+        it('theFirstCycleOfATaskAlwaysRuns', () => {
+            busyFor(10_000_000);
+            const runner = newBudgetRunner();
+            runner.run();
+
+            expect(runTask()).toEqual([1, 2]);
+            expect(runTask()).toEqual([1, 2]);
+
+            runner.close();
+        });
+
+        it('aTaskWithNoWorkReadsTheClockOnlyAtItsStart', () => {
+            agent.doWork.mockImplementation(() => {
+                cycles++;
+                return 0;
+            });
+            const runner = newBudgetRunner();
+            runner.run();
+
+            expect(runTask()).toEqual([1, 1]);
+            expect(scheduler.pendingImmediates()).toBe(1);
+            expect(scheduler.pendingTimers()).toBe(0);
+
+            runner.close();
+        });
+
+        it('anIdlePauseStillParksOnATimerAndReadsTheClockOnlyAtTheStartOfTheTask', () => {
+            agent.doWork.mockImplementation(() => {
+                cycles++;
+                return 0;
+            });
+            const runner = newBudgetRunner(new SleepingIdleStrategy(5_000_000));
+            runner.run();
+
+            expect(runTask()).toEqual([1, 1]);
+            expect(scheduler.pendingImmediates()).toBe(0);
+            expect(scheduler.timerDelays()).toEqual([5]);
+
+            runner.close();
+        });
+
+        it('aBudgetSetWhileATaskRunsAppliesFromTheNextTask', () => {
+            const runner = newBudgetRunner().taskBudgetNs(5_000);
+            agent.doWork.mockImplementation(() => {
+                if (++cycles === 1) {
+                    runner.taskBudgetNs(2_000);
+                }
+                clock.now += 1_000;
+                return 1;
+            });
+            runner.run();
+
+            expect(runTask()[0]).toBe(5);
+            expect(runTask()[0]).toBe(2);
+            runner.taskBudgetNs(0);
+            expect(runTask()[0]).toBe(1);
+            runner.taskBudgetNs(3_000);
+            expect(runTask()[0]).toBe(3);
+            expect(runner.taskBudgetNs()).toBe(3_000);
+
+            runner.close();
+        });
+
+        it('aNegativeOrNotANumberBudgetIsRefusedAndTheBudgetIsKept', () => {
+            const runner = newBudgetRunner();
+
+            for (const budgetNs of [-1, -Number.MIN_VALUE, -Infinity, NaN]) {
+                expect(() => runner.taskBudgetNs(budgetNs)).toThrow(IllegalArgumentException);
+            }
+
+            expect(runner.taskBudgetNs()).toBe(AgentRunner.DEFAULT_TASK_BUDGET_NS);
+        });
+
+        it('aCloseFromInsideACycleEndsTheTaskAtThatCycle', () => {
+            const runner = newBudgetRunner();
+            agent.doWork.mockImplementation(() => {
+                if (++cycles === 2) {
+                    runner.close();
+                }
+                return 1;
+            });
+            runner.run();
+
+            // the start of the task and the first cycle: the closing runner does not read after the second
+            expect(runTask()).toEqual([2, 2]);
+            expect(agent.onClose).toHaveBeenCalledTimes(1);
+            expect(runner.isClosed()).toBe(true);
+            expect(scheduler.pendingImmediates()).toBe(0);
+        });
+
+        it('thePendingTaskOfAClosedRunnerDoesNotReadTheClock', () => {
+            busyFor(1_000);
+            const runner = newBudgetRunner();
+            runner.run();
+            runner.close();
+
+            expect(runTask()).toEqual([0, 0]);
+        });
+
+        it('aBusyAgentWithSlowCyclesLetsAnApplicationImmediateChainTakeItsTurnsOnTheRealEventLoop', async () => {
+            const turns = 20;
+            const cyclesAtTurn: number[] = [];
+            const systemClock = SystemNanoClock.INSTANCE;
+            const slowAgent: Agent = {
+                onStart: () => {},
+                doWork: () => {
+                    // works for 1 ms of the clock that the runner reads
+                    const startNs = systemClock.nanoTime();
+                    while (systemClock.nanoTime() - startNs < 1_000_000) {
+                        // busy
+                    }
+                    cycles++;
+                    return 1;
+                },
+                onClose: () => {},
+                roleName: () => 'slow',
+            };
+            const runner = new AgentRunner(new NoOpIdleStrategy(), errorHandler, null, slowAgent);
+            runner.run();
+
+            await new Promise<void>((resolve) => {
+                const turn = (): void => {
+                    cyclesAtTurn.push(cycles);
+                    if (cyclesAtTurn.length <= turns) {
+                        setImmediate(turn);
+                    } else {
+                        resolve();
+                    }
+                };
+                setImmediate(turn);
+            });
+            runner.close();
+
+            // two cycles of at least 1 ms use up the 2 ms budget; without it 16 cycles run between two turns
+            const between = cyclesAtTurn.slice(1).map((count, i) => count - cyclesAtTurn[i]!);
+            expect(between).toHaveLength(turns);
+            expect(Math.max(...between)).toBeLessThanOrEqual(2);
+            expect(cycles).toBeGreaterThanOrEqual(turns);
+            expect(errorHandler.onError).not.toHaveBeenCalled();
+        });
     });
 });

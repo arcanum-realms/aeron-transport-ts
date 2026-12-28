@@ -20,6 +20,7 @@ import { CountersReader } from '../../../src/agrona/concurrent/status/CountersRe
 import { UnsafeBufferPosition } from '../../../src/agrona/concurrent/status/UnsafeBufferPosition.js';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import type { Agent } from '../../../src/agrona/concurrent/Agent.js';
+import type { NanoClock } from '../../../src/agrona/concurrent/NanoClock.js';
 import { ITERATIONS, expectNoAllocation, measure } from '../../support/Allocation.js';
 import { mockErrorHandler } from '../../support/MockAgent.js';
 
@@ -119,6 +120,30 @@ describe('AgentAllocation', () => {
         const scheduler = new SingleSlotScheduler();
         const runner = new AgentRunner(new BackoffIdleStrategy(), mockErrorHandler(), null, busyAndIdle, scheduler);
         runner.run();
+
+        await expectNoAllocation((n) => {
+            for (let i = 0; i < n; i++) {
+                scheduler.task!();
+            }
+        });
+        expect(work).toBeGreaterThan(0);
+        runner.close();
+    });
+
+    it('aRunnerThatEndsItsTasksByTheTimeBudgetAllocatesNothing', async () => {
+        let work = 0;
+        const busy: Agent = {
+            onStart: () => {},
+            doWork: () => (++work & 1) | 1,
+            onClose: () => {},
+            roleName: () => 'budget',
+        };
+        // one tick for each read, in the small integers: what the runner allocates, not what a system clock does
+        let ticks = 0;
+        const clock: NanoClock = { nanoTime: () => (ticks = (ticks + 1) & 0xffff) };
+        const scheduler = new SingleSlotScheduler();
+        const runner = new AgentRunner(new NoOpIdleStrategy(), mockErrorHandler(), null, busy, scheduler, clock);
+        runner.taskBudgetNs(4).run();
 
         await expectNoAllocation((n) => {
             for (let i = 0; i < n; i++) {

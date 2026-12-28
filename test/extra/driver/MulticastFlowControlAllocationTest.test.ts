@@ -21,10 +21,12 @@ import { InetSocketAddress } from '../../../src/driver/jdkNet.js';
 import type { CountersManager as CountersManagerType } from '../../../src/agrona/concurrent/status/CountersManager.js';
 import type { MutableDirectBuffer } from '../../../src/agrona/MutableDirectBuffer.js';
 import type { Socket } from 'node:dgram';
+import { freeUdpPort } from '../../support/Udp.js';
 
 const ITERATIONS = 1_000_000;
 const WINDOW_LENGTH = 16 * 1024;
 const TERM_OFFSET = 4096;
+const CONTROL_PORT = freeUdpPort();
 
 function newCountersManager(length: number): CountersManager {
     return new CountersManager(
@@ -201,7 +203,7 @@ describe('MDC sender paths', () => {
         const uri =
             'manual' === mode
                 ? 'aeron:udp?control-mode=manual'
-                : 'aeron:udp?control=127.0.0.1:40123|control-mode=dynamic';
+                : `aeron:udp?control=127.0.0.1:${CONTROL_PORT}|control-mode=dynamic`;
         const rig = new SenderRig({ uri });
         rig.endpoint.allocateDestinationsCounterForMdc(
             rig.context.tempBuffer() as MutableDirectBuffer,

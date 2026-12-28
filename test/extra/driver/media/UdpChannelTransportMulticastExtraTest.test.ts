@@ -13,9 +13,9 @@ import { MediaDriver } from '../../../../src/driver/MediaDriver.js';
 import type { PortManager } from '../../../../src/driver/media/PortManager.js';
 import { UdpChannel } from '../../../../src/driver/media/UdpChannel.js';
 import { UdpChannelTransport } from '../../../../src/driver/media/UdpChannelTransport.js';
-import { waitUntilTurns } from '../../../support/Udp.js';
+import { freeUdpPort, waitUntilTurns } from '../../../support/Udp.js';
 
-const PORT = 20123;
+const PORT = freeUdpPort();
 const IS_LINUX = 'linux' === process.platform;
 /** The name of the loopback interface. */
 const LOOPBACK_NAME = UdpChannel.parse('aeron:udp?endpoint=224.20.30.39:' + PORT + '|interface=127.0.0.1')

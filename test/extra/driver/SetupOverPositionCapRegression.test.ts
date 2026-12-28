@@ -14,6 +14,10 @@ import type { NativeResourceAgentProxy } from '../../../src/driver/NativeResourc
 import type { ReceiverProxy } from '../../../src/driver/ReceiverProxy.js';
 import { ThreadingMode } from '../../../src/driver/ThreadingMode.js';
 import { mock } from '../../support/Mockito.js';
+import { freeUdpPort } from '../../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_30700 = freeUdpPort();
 
 const TERM_16_MIB = 16 * 1024 * 1024;
 
@@ -41,7 +45,7 @@ describe('SetupOverPositionCapRegression', () => {
         (ctx.driverConductorProxy() as DriverConductorProxy).driverConductor(conductor);
         conductor.onStart();
         driverProxy = new DriverProxy(ctx.toDriverCommands() as never, ctx.toDriverCommands()!.nextCorrelationId());
-        driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30700', 7000);
+        driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30700}`, 7000);
         cycles(200);
         endpoint = conductor.subscriptionLinks[0]!.channelEndpoint() as ReceiveChannelEndpoint;
     });

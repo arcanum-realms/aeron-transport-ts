@@ -76,6 +76,16 @@ import { DriverProxy } from '../../src/client/DriverProxy.js';
 import { InOrder } from '../support/InOrder.js';
 import { mock } from '../support/Mockito.js';
 import { TestLogFactory } from '../support/TestLogFactory.js';
+import { freeUdpPort } from '../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_4000 = freeUdpPort();
+const PORT_4001 = freeUdpPort();
+const PORT_4002 = freeUdpPort();
+const PORT_4003 = freeUdpPort();
+const PORT_4004 = freeUdpPort();
+const PORT_4444 = freeUdpPort();
+const PORT_5555 = freeUdpPort();
 
 const { MILLISECONDS, SECONDS } = {
     MILLISECONDS: { toNanos: (ms: number) => ms * 1_000_000 },
@@ -106,12 +116,12 @@ const { HEARTBEAT_TYPE_ID } = HeartbeatTimestamp;
 const { align } = BitUtil;
 const { METADATA_LENGTH, RECORD_ALLOCATED, RECORD_UNUSED } = CountersReader;
 
-const CHANNEL_4000 = 'aeron:udp?endpoint=localhost:4000';
-const CHANNEL_4001 = 'aeron:udp?endpoint=localhost:4001';
-const CHANNEL_4002 = 'aeron:udp?endpoint=localhost:4002';
-const CHANNEL_4003 = 'aeron:udp?endpoint=localhost:4003';
-const CHANNEL_4004 = 'aeron:udp?endpoint=localhost:4004';
-const CHANNEL_4000_TAG_ID_1 = 'aeron:udp?endpoint=localhost:4000|tags=1001';
+const CHANNEL_4000 = `aeron:udp?endpoint=localhost:${PORT_4000}`;
+const CHANNEL_4001 = `aeron:udp?endpoint=localhost:${PORT_4001}`;
+const CHANNEL_4002 = `aeron:udp?endpoint=localhost:${PORT_4002}`;
+const CHANNEL_4003 = `aeron:udp?endpoint=localhost:${PORT_4003}`;
+const CHANNEL_4004 = `aeron:udp?endpoint=localhost:${PORT_4004}`;
+const CHANNEL_4000_TAG_ID_1 = `aeron:udp?endpoint=localhost:${PORT_4000}|tags=1001`;
 const CHANNEL_TAG_ID_1 = 'aeron:udp?tags=1001';
 const CHANNEL_SUB_CONTROL_MODE_MANUAL = 'aeron:udp?control-mode=manual';
 const INVALID_URI = 'aeron:udp://';
@@ -1594,7 +1604,7 @@ describe('DriverConductorTest', () => {
 
     it.each([
         'aeron:udp?endpoint=192.168.0.1:24326',
-        'aeron:udp?endpoint=224.20.30.39:5555',
+        `aeron:udp?endpoint=224.20.30.39:${PORT_5555}`,
         'aeron:udp?endpoint=192.168.0.1:10000|nak-delay=14ms',
     ])('shouldUseZeroDelayFeedbackGeneratorIfSubscriptionIsUnreliable %s', (uri) => {
         const context = new MediaDriver.Context()
@@ -1621,7 +1631,7 @@ describe('DriverConductorTest', () => {
         const correlationId = 3;
         const clientId = 1;
         const streamId = 444;
-        const channel = 'aeron:udp?control=localhost:5555|control-mode=manual';
+        const channel = `aeron:udp?control=localhost:${PORT_5555}|control-mode=manual`;
         driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
 
         doWorkUntilComplete();
@@ -1651,7 +1661,7 @@ describe('DriverConductorTest', () => {
         const correlationId = 3;
         const clientId = 1;
         const streamId = 444;
-        const channel = 'aeron:udp?control=localhost:5555|control-mode=manual';
+        const channel = `aeron:udp?control=localhost:${PORT_5555}|control-mode=manual`;
         driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
 
         doWorkUntilComplete();
@@ -1683,7 +1693,7 @@ describe('DriverConductorTest', () => {
         const correlationId = 3;
         const clientId = 1;
         const streamId = 444;
-        const channel = 'aeron:udp?control=localhost:5555|control-mode=manual';
+        const channel = `aeron:udp?control=localhost:${PORT_5555}|control-mode=manual`;
         driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
 
         doWorkUntilComplete();
@@ -1713,7 +1723,7 @@ describe('DriverConductorTest', () => {
         const correlationId = 3;
         const clientId = 1;
         const streamId = 444;
-        const channel = 'aeron:udp?control=localhost:5555|control-mode=manual';
+        const channel = `aeron:udp?control=localhost:${PORT_5555}|control-mode=manual`;
         driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
 
         doWorkUntilComplete();
@@ -1745,7 +1755,7 @@ describe('DriverConductorTest', () => {
         const correlationId = 3;
         const clientId = 1;
         const streamId = 444;
-        const channel = 'aeron:udp?control=localhost:5555|control-mode=manual';
+        const channel = `aeron:udp?control=localhost:${PORT_5555}|control-mode=manual`;
         driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
 
         doWorkUntilComplete();
@@ -1795,7 +1805,7 @@ describe('DriverConductorTest', () => {
         const correlationId = -13;
         const clientId = 10;
         const streamId = 1000;
-        const channel = 'aeron:udp?endpoint=localhost:5555';
+        const channel = `aeron:udp?endpoint=localhost:${PORT_5555}`;
         driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, true);
 
         doWorkUntilComplete();
@@ -1864,7 +1874,7 @@ describe('DriverConductorTest', () => {
 
     it('createPublicationImageShouldRemoveInProgressStreamInterestMarkerIfThereAreNoSubscribers', () => {
         const request = imageRequest(8 * 1024);
-        const endpoint = mockEndpoint(ACTIVE, 'aeron:udp?endpoint=localhost:5555');
+        const endpoint = mockEndpoint(ACTIVE, `aeron:udp?endpoint=localhost:${PORT_5555}`);
         const receiverSpies = new Map(Object.entries(receiverProxy).filter(([, v]) => typeof v === 'function')) as Map<
             string,
             AnyMock
@@ -1881,7 +1891,7 @@ describe('DriverConductorTest', () => {
 
     it('createPublicationImageShouldRemoveInProgressStreamInterestMarkerIfEndpointIsNotActive', () => {
         const request = imageRequest(8 * 1024);
-        const channel = 'aeron:udp?endpoint=localhost:5555';
+        const channel = `aeron:udp?endpoint=localhost:${PORT_5555}`;
         const endpoint = mockEndpoint(CLOSING, channel);
         const receiverSpies = new Map(Object.entries(receiverProxy).filter(([, v]) => typeof v === 'function')) as Map<
             string,
@@ -1931,7 +1941,7 @@ describe('DriverConductorTest', () => {
 
     it('createPublicationImageShouldRemoveInProgressStreamInterestMarkerOnError', () => {
         const request = imageRequest(DataHeaderFlyweight.HEADER_LENGTH - 1);
-        const endpoint = mockEndpoint(ACTIVE, 'aeron:udp?endpoint=localhost:5555');
+        const endpoint = mockEndpoint(ACTIVE, `aeron:udp?endpoint=localhost:${PORT_5555}`);
         const receiverSpies = new Map(Object.entries(receiverProxy).filter(([, v]) => typeof v === 'function')) as Map<
             string,
             AnyMock
@@ -1957,7 +1967,7 @@ describe('DriverConductorTest', () => {
     it('createPublicationImageShouldRemoveInProgressStreamInterestMarkerIfEndpointBecomesNonActive', () => {
         const sessionId = 42;
         const streamId = -666;
-        const channel = 'aeron:udp?endpoint=localhost:4444';
+        const channel = `aeron:udp?endpoint=localhost:${PORT_4444}`;
         const receiverSpies = new Map(Object.entries(receiverProxy).filter(([, v]) => typeof v === 'function')) as Map<
             string,
             AnyMock

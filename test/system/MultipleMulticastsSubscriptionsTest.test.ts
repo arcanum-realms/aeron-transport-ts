@@ -4,6 +4,11 @@ import { LogBufferDescriptor } from '../../src/client/logbuffer/LogBufferDescrip
 import type { MediaDriver } from '../../src/driver/MediaDriver.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_15492 = freeUdpPort();
+const PORT_20123 = freeUdpPort();
 
 describe('MultipleMulticastsSubscriptionsTest', () => {
     function launch(tests: SystemTests): TestNode {
@@ -16,8 +21,8 @@ describe('MultipleMulticastsSubscriptionsTest', () => {
         const tests = systemTests('shouldBindToMultipleMulticastAddressOnTheSamePort');
         const driver = launch(tests);
 
-        const uriA = 'aeron:udp?endpoint=239.192.11.87:20123|interface=127.0.0.1';
-        const uriB = 'aeron:udp?endpoint=239.192.11.91:20123|interface=127.0.0.1';
+        const uriA = `aeron:udp?endpoint=239.192.11.87:${PORT_20123}|interface=127.0.0.1`;
+        const uriB = `aeron:udp?endpoint=239.192.11.91:${PORT_20123}|interface=127.0.0.1`;
 
         const aeron = driver.aeron;
         const pubA = aeron.addPublication(uriA, 10000)!;
@@ -36,8 +41,8 @@ describe('MultipleMulticastsSubscriptionsTest', () => {
         const tests = systemTests('shouldBindToMultipleMulticastAddressOnTheSamePortAsMdsDestinations');
         const driver = launch(tests);
 
-        const uriA = 'aeron:udp?endpoint=239.192.11.87:20123|interface=127.0.0.1';
-        const uriB = 'aeron:udp?endpoint=239.192.11.91:20123|interface=127.0.0.1';
+        const uriA = `aeron:udp?endpoint=239.192.11.87:${PORT_20123}|interface=127.0.0.1`;
+        const uriB = `aeron:udp?endpoint=239.192.11.91:${PORT_20123}|interface=127.0.0.1`;
         const mdsSubscription = 'aeron:udp?control-mode=manual';
 
         const aeron = driver.aeron;
@@ -59,8 +64,8 @@ describe('MultipleMulticastsSubscriptionsTest', () => {
         const tests = systemTests('shouldBindToMultipleMulticastAddressOnTheSamePortMixingMdsAndSubscriptions');
         const driver = launch(tests);
 
-        const uriA = 'aeron:udp?endpoint=239.192.11.87:20123|interface=127.0.0.1';
-        const uriB = 'aeron:udp?endpoint=239.192.11.91:20123|interface=127.0.0.1';
+        const uriA = `aeron:udp?endpoint=239.192.11.87:${PORT_20123}|interface=127.0.0.1`;
+        const uriB = `aeron:udp?endpoint=239.192.11.91:${PORT_20123}|interface=127.0.0.1`;
         const mdsSubscription = 'aeron:udp?control-mode=manual';
 
         const aeron = driver.aeron;
@@ -81,8 +86,8 @@ describe('MultipleMulticastsSubscriptionsTest', () => {
         const tests = systemTests('shouldMulticastSubscriptionsWithSamePortNotConflict');
         const driver = launch(tests);
 
-        const uriA = 'aeron:udp?endpoint=239.192.181.39:15492|interface=127.0.0.1';
-        const uriB = 'aeron:udp?endpoint=239.192.181.99:15492|interface=127.0.0.1';
+        const uriA = `aeron:udp?endpoint=239.192.181.39:${PORT_15492}|interface=127.0.0.1`;
+        const uriB = `aeron:udp?endpoint=239.192.181.99:${PORT_15492}|interface=127.0.0.1`;
 
         let subAImages = 0;
         let subBImages = 0;

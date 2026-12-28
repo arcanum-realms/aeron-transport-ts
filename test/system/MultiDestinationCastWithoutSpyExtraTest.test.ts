@@ -13,14 +13,20 @@ import type { MediaDriver } from '../../src/driver/MediaDriver.js';
 import { FragmentRecorder } from '../support/FragmentRecorder.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestClient } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
 
-const PUB_MDC_DYNAMIC_URI = 'aeron:udp?control=localhost:24325|control-mode=dynamic|fc=min';
-const SUB1_MDC_DYNAMIC_URI = 'aeron:udp?control=localhost:24325|group=true';
-const SUB2_MDC_DYNAMIC_URI = 'aeron:udp?control=localhost:24325|group=true';
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_24325 = freeUdpPort();
+const PORT_24326 = freeUdpPort();
+const PORT_24327 = freeUdpPort();
+
+const PUB_MDC_DYNAMIC_URI = `aeron:udp?control=localhost:${PORT_24325}|control-mode=dynamic|fc=min`;
+const SUB1_MDC_DYNAMIC_URI = `aeron:udp?control=localhost:${PORT_24325}|group=true`;
+const SUB2_MDC_DYNAMIC_URI = `aeron:udp?control=localhost:${PORT_24325}|group=true`;
 
 const PUB_MDC_MANUAL_URI = 'aeron:udp?control-mode=manual';
-const SUB1_MDC_MANUAL_URI = 'aeron:udp?endpoint=localhost:24326|group=true';
-const SUB2_MDC_MANUAL_URI = 'aeron:udp?endpoint=localhost:24327|group=true';
+const SUB1_MDC_MANUAL_URI = `aeron:udp?endpoint=localhost:${PORT_24326}|group=true`;
+const SUB2_MDC_MANUAL_URI = `aeron:udp?endpoint=localhost:${PORT_24327}|group=true`;
 
 const STREAM_ID = 1001;
 const TERM_BUFFER_LENGTH = LogBufferDescriptor.TERM_MIN_LENGTH;

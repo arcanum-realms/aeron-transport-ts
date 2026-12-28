@@ -44,10 +44,10 @@ import { WildcardPortManager } from '../../src/driver/media/WildcardPortManager.
 import { SystemCounters } from '../../src/driver/status/SystemCounters.js';
 import { newFakeConductorProxy, type FakeConductorProxy } from '../support/ConductorProxyFake.js';
 import { type Fake, mock } from '../support/Mockito.js';
-import { waitUntil } from '../support/Udp.js';
+import { freeUdpPort, waitUntil } from '../support/Udp.js';
 
-const RCV_PORT = 40123;
-const SRC_PORT = 40124;
+const RCV_PORT = freeUdpPort();
+const SRC_PORT = freeUdpPort();
 const SESSION_ID = 0xdeadbeef | 0;
 const STREAM_ID = 0x44332211;
 const TERM_ID = 0x99887766 | 0;

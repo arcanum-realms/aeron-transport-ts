@@ -40,6 +40,13 @@ import {
     verifyLossOccurredForStream,
 } from '../support/SystemTests.js';
 import type { SystemTests, TestClient, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_9999 = freeUdpPort();
+const PORT_10000 = freeUdpPort();
+const PORT_24325 = freeUdpPort();
+const PORT_24326 = freeUdpPort();
 
 const { HEADER_LENGTH } = DataHeaderFlyweight;
 const { FRAME_ALIGNMENT } = FrameDescriptor;
@@ -49,9 +56,9 @@ const STREAM_ID = 1001;
 const MS = 1_000_000;
 
 const CHANNELS = [
-    'aeron:udp?endpoint=localhost:24325',
-    'aeron:udp?endpoint=localhost:24325|session=id=55555',
-    'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost',
+    `aeron:udp?endpoint=localhost:${PORT_24325}`,
+    `aeron:udp?endpoint=localhost:${PORT_24325}|session=id=55555`,
+    `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`,
     IPC_URI,
 ];
 
@@ -213,7 +220,7 @@ describe('PubAndSubTest', () => {
 
     it.for([1408, 128])('shouldSendAndReceiveMessage %d', async (mtu) => {
         begin('shouldSendAndReceiveMessage');
-        launch('aeron:udp?endpoint=localhost:24325|mtu=' + mtu);
+        launch(`aeron:udp?endpoint=localhost:${PORT_24325}|mtu=` + mtu);
         let frameLength = -1;
         let position = -1;
 
@@ -638,8 +645,8 @@ describe('PubAndSubTest', () => {
         begin('shouldAllowSubscriptionsIfUsingTagsAndParametersAndAllMatch');
         launch(null);
 
-        const pubChannel = 'aeron:udp?control-mode=dynamic|control=127.0.0.1:9999';
-        const channel = 'aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|tags=1001';
+        const pubChannel = `aeron:udp?control-mode=dynamic|control=127.0.0.1:${PORT_9999}`;
+        const channel = `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|tags=1001`;
         const pub = subscribingClient.aeron.addPublication(pubChannel, 1000) as Publication;
         const sub1 = subscribingClient.aeron.addSubscription(channel, 1000);
         const sub2 = subscribingClient.aeron.addSubscription(channel, 1000);
@@ -654,13 +661,15 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectSubscriptionsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithExplicitControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
-        expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.1:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
+        expect(() =>
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.1:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
         expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.2:0').build(), 1000)).toThrow(
             RegistrationException,
         );
@@ -671,16 +680,16 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectSubscriptionsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithoutControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:9999|tags=1001');
+        const builder = new ChannelUriStringBuilder(`aeron:udp?endpoint=127.0.0.1:${PORT_9999}|tags=1001`);
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
         expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.1:0').build(), 1000)).toThrow(
             RegistrationException,
         );
-        expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.2:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
+        expect(() =>
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.2:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
 
@@ -688,15 +697,17 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectSubscriptionsIfUsingTagsAndParametersAndEndpointDoesNotMatchControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
         expect(() =>
-            subscribingClient.aeron.addSubscription(builder.controlEndpoint('127.0.0.1:10000').build(), 1000),
+            subscribingClient.aeron.addSubscription(builder.controlEndpoint(`127.0.0.1:${PORT_10000}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(() =>
-            subscribingClient.aeron.addSubscription(builder.controlEndpoint('127.0.0.2:9999').build(), 1000),
+            subscribingClient.aeron.addSubscription(builder.controlEndpoint(`127.0.0.2:${PORT_9999}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
@@ -706,7 +717,7 @@ describe('PubAndSubTest', () => {
         launch(null);
 
         const builder = new ChannelUriStringBuilder(
-            'aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|so-rcvbuf=128K|tags=1001',
+            `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|so-rcvbuf=128K|tags=1001`,
         );
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
@@ -721,7 +732,7 @@ describe('PubAndSubTest', () => {
         begin('shouldAllowPublicationsIfUsingTagsAndParametersAndAllMatch');
         launch(null);
 
-        const channel = 'aeron:udp?endpoint=127.0.0.1:9999|control=127.0.0.1:0|tags=1001';
+        const channel = `aeron:udp?endpoint=127.0.0.1:${PORT_9999}|control=127.0.0.1:0|tags=1001`;
         const ignore1 = subscribingClient.aeron.addPublication(channel, 1000);
         const ignore2 = subscribingClient.aeron.addPublication(channel, 1000);
         expect(ignore1).not.toBeNull();
@@ -733,16 +744,18 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectPublicationsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithExplicitControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:10000|control=127.0.0.1:0|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:${PORT_10000}|control=127.0.0.1:0|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addPublication(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
-        expect(() => subscribingClient.aeron.addPublication(builder.endpoint('127.0.0.1:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
-        expect(() => subscribingClient.aeron.addPublication(builder.endpoint('127.0.0.2:10000').build(), 1000)).toThrow(
-            RegistrationException,
-        );
+        expect(() =>
+            subscribingClient.aeron.addPublication(builder.endpoint(`127.0.0.1:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
+        expect(() =>
+            subscribingClient.aeron.addPublication(builder.endpoint(`127.0.0.2:${PORT_10000}`).build(), 1000),
+        ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
 
@@ -750,15 +763,15 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectPublicationsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithoutControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:10000|tags=1001');
+        const builder = new ChannelUriStringBuilder(`aeron:udp?endpoint=127.0.0.1:${PORT_10000}|tags=1001`);
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
-        expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.1:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
         expect(() =>
-            subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.2:10000').build(), 1000),
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.1:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
+        expect(() =>
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.2:${PORT_10000}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
@@ -767,12 +780,14 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectPublicationsIfUsingTagsAndParametersAndEndpointDoesNotMatchControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:10000|control=127.0.0.1:0|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:${PORT_10000}|control=127.0.0.1:0|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addPublication(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
         expect(() =>
-            subscribingClient.aeron.addPublication(builder.controlEndpoint('127.0.0.1:10000').build(), 1000),
+            subscribingClient.aeron.addPublication(builder.controlEndpoint(`127.0.0.1:${PORT_10000}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(() =>
             subscribingClient.aeron.addPublication(builder.controlEndpoint('127.0.0.2:0').build(), 1000),
@@ -785,7 +800,7 @@ describe('PubAndSubTest', () => {
         launch(null);
 
         const builder = new ChannelUriStringBuilder(
-            'aeron:udp?endpoint=127.0.0.1:10000|control=127.0.0.1:0|mtu=1408|tags=1001',
+            `aeron:udp?endpoint=127.0.0.1:${PORT_10000}|control=127.0.0.1:0|mtu=1408|tags=1001`,
         );
 
         const ignore1 = subscribingClient.aeron.addPublication(builder.build(), 1000);

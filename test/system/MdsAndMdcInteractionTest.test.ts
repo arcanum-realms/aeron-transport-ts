@@ -10,12 +10,18 @@ import { LocalSocketAddressStatus } from '../../src/client/status/LocalSocketAdd
 import type { Subscription } from '../../src/client/Subscription.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestClient, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_20001 = freeUdpPort();
+const PORT_20002 = freeUdpPort();
+const PORT_20003 = freeUdpPort();
 
 const STREAM_ID = 10000;
 const SESSION_ID = 20000;
-const CATCHUP_ENDPOINT = 'aeron:udp?endpoint=localhost:20001|alias=catchup';
-const LIVE_ENDPOINT_EARLY = 'aeron:udp?endpoint=localhost:20002|alias=live';
-const LIVE_ENDPOINT_LATE = 'aeron:udp?endpoint=localhost:20003|alias=live';
+const CATCHUP_ENDPOINT = `aeron:udp?endpoint=localhost:${PORT_20001}|alias=catchup`;
+const LIVE_ENDPOINT_EARLY = `aeron:udp?endpoint=localhost:${PORT_20002}|alias=live`;
+const LIVE_ENDPOINT_LATE = `aeron:udp?endpoint=localhost:${PORT_20003}|alias=live`;
 const LIVE_URI = 'aeron:udp?control-mode=manual|session-id=' + SESSION_ID;
 
 /** The cap, in turns, of the loops that Java leaves to `@InterruptAfter`. */

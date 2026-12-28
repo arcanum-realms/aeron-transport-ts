@@ -36,11 +36,20 @@ import { ResponseServer } from '../support/ResponseServer.js';
 import type { ResponseHandler } from '../support/ResponseServer.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_5555 = freeUdpPort();
+const PORT_8282 = freeUdpPort();
+const PORT_10000 = freeUdpPort();
+const PORT_10001 = freeUdpPort();
+const PORT_10002 = freeUdpPort();
+const PORT_10003 = freeUdpPort();
 
 const DEFAULT_TERM_LENGTH = 512 * 1024;
-const REQUEST_ENDPOINT = 'localhost:10000';
+const REQUEST_ENDPOINT = `localhost:${PORT_10000}`;
 const REQUEST_STREAM_ID = 10000;
-const RESPONSE_CONTROL = 'localhost:10001';
+const RESPONSE_CONTROL = `localhost:${PORT_10001}`;
 const RESPONSE_STREAM_ID = 10001;
 
 interface Agent {
@@ -192,18 +201,18 @@ describe('ResponseChannelsTest', () => {
     }, 10_000);
 
     it.each([
-        'aeron:udp?control-mode=response|control=localhost:10002',
-        'aeron:udp?control-mode=response|control=localhost:10002|session-id=71',
+        `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`,
+        `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|session-id=71`,
     ])(
         'shouldConnectResponsePublicationUsingImage %s',
         async (responseChannel) => {
             launch('shouldConnectResponsePublicationUsingImage');
             const server = connect(driver2);
             const client = connect(driver1);
-            const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
+            const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, REQUEST_STREAM_ID)!;
             const subRsp = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
             const pubReq = client.addPublication(
-                'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRsp.registrationId(),
+                `aeron:udp?endpoint=localhost:${PORT_10001}|response-correlation-id=` + subRsp.registrationId(),
                 REQUEST_STREAM_ID,
             )!;
 
@@ -227,17 +236,17 @@ describe('ResponseChannelsTest', () => {
     it('shouldCorrectlyHandleSubscriptionClosesOnPartiallyCreatedResponseSubscriptions', async () => {
         launch('shouldCorrectlyHandleSubscriptionCloses');
         const responseStreamIdB = RESPONSE_STREAM_ID + 1;
-        const responseSubChannel = 'aeron:udp?control-mode=response|control=localhost:10002|endpoint=localhost:10003';
-        const urlPrefix = 'aeron:udp?control-mode=response|control=localhost:10002|response-correlation-id=';
+        const responseSubChannel = `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|endpoint=localhost:${PORT_10003}`;
+        const urlPrefix = `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|response-correlation-id=`;
 
         const server = connect(driver1);
         const client = connect(driver1);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, REQUEST_STREAM_ID)!;
         const subRspB = client.addSubscription(responseSubChannel, responseStreamIdB)!;
 
         const subRspA = client.addSubscription(responseSubChannel, RESPONSE_STREAM_ID)!;
         const pubReqA = client.addPublication(
-            'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRspA.registrationId(),
+            `aeron:udp?endpoint=localhost:${PORT_10001}|response-correlation-id=` + subRspA.registrationId(),
             REQUEST_STREAM_ID,
         )!;
 
@@ -258,7 +267,7 @@ describe('ResponseChannelsTest', () => {
 
         const pubReqB = await addWhenFree(() =>
             client.addPublication(
-                'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRspB.registrationId(),
+                `aeron:udp?endpoint=localhost:${PORT_10001}|response-correlation-id=` + subRspB.registrationId(),
                 REQUEST_STREAM_ID,
             )!,
         );
@@ -281,12 +290,12 @@ describe('ResponseChannelsTest', () => {
         launch('shouldNotConnectSecondResponseSubscription');
         const server = connect(driver1);
         const client = connect(driver1);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
-        const responseChannel = 'aeron:udp?control-mode=response|control=localhost:10002';
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, REQUEST_STREAM_ID)!;
+        const responseChannel = `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`;
         const subRsp = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
         const subRspAux = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
         const pubReq = client.addPublication(
-            'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRsp.registrationId(),
+            `aeron:udp?endpoint=localhost:${PORT_10001}|response-correlation-id=` + subRsp.registrationId(),
             REQUEST_STREAM_ID,
         )!;
 
@@ -307,9 +316,9 @@ describe('ResponseChannelsTest', () => {
     it('shouldUseResponseCorrelationIdAsAPublicationMatchingCriteria0', async () => {
         launch('matchingCriteria0');
         const aeron = connect(driver1);
-        const sub = aeron.addSubscription('aeron:udp?endpoint=localhost:10000', 10001)!;
-        const pubA = aeron.addPublication('aeron:udp?endpoint=localhost:10000', 10001)!;
-        const pubB = aeron.addPublication('aeron:udp?endpoint=localhost:10000', 10001)!;
+        const sub = aeron.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10000}`, 10001)!;
+        const pubA = aeron.addPublication(`aeron:udp?endpoint=localhost:${PORT_10000}`, 10001)!;
+        const pubB = aeron.addPublication(`aeron:udp?endpoint=localhost:${PORT_10000}`, 10001)!;
 
         await tests.awaitConnected(sub);
         await tests.awaitConnected(pubA);
@@ -322,9 +331,9 @@ describe('ResponseChannelsTest', () => {
     it('shouldUseResponseCorrelationIdAsAPublicationMatchingCriteria1', async () => {
         launch('matchingCriteria1');
         const aeron = connect(driver1);
-        const sub = aeron.addSubscription('aeron:udp?endpoint=localhost:10000', 10001)!;
+        const sub = aeron.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10000}`, 10001)!;
         const rspSub = aeron.addSubscription('aeron:udp?control-mode=response', 10001)!;
-        const channel = 'aeron:udp?endpoint=localhost:10000|response-correlation-id=' + rspSub.registrationId();
+        const channel = `aeron:udp?endpoint=localhost:${PORT_10000}|response-correlation-id=` + rspSub.registrationId();
         const pubA = aeron.addPublication(channel, 10001)!;
         const pubB = aeron.addPublication(channel, 10001)!;
 
@@ -339,10 +348,10 @@ describe('ResponseChannelsTest', () => {
     it('shouldUseResponseCorrelationIdAsAPublicationMatchingCriteria2', async () => {
         launch('matchingCriteria2');
         const aeron = connect(driver1);
-        const sub = aeron.addSubscription('aeron:udp?endpoint=localhost:10000', 10001)!;
+        const sub = aeron.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10000}`, 10001)!;
         const rspSubA = aeron.addSubscription('aeron:udp?control-mode=response', 10001)!;
         const rspSubB = aeron.addSubscription('aeron:udp?control-mode=response', 10001)!;
-        const prefix = 'aeron:udp?endpoint=localhost:10000|response-correlation-id=';
+        const prefix = `aeron:udp?endpoint=localhost:${PORT_10000}|response-correlation-id=`;
         const pubA = aeron.addPublication(prefix + rspSubA.registrationId(), 10001)!;
         const pubB = aeron.addPublication(prefix + rspSubB.registrationId(), 10001)!;
 
@@ -358,15 +367,16 @@ describe('ResponseChannelsTest', () => {
         launch('imageDidNotRequest');
         const server = connect(driver1);
         const client = connect(driver1);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', 10001)!;
-        const pubReq = client.addPublication('aeron:udp?endpoint=localhost:10001', 10001)!;
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
+        const pubReq = client.addPublication(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
 
         await tests.awaitConnected(subReq);
         await tests.awaitConnected(pubReq);
 
         const image = subReq.imageAtIndex(0);
         const url =
-            'aeron:udp?control-mode=response|control=localhost:10002|response-correlation-id=' + image.correlationId();
+            `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|response-correlation-id=` +
+            image.correlationId();
 
         expect(() => client.addPublication(url, 10002)).toThrow();
         expectNoErrorsBut((s) => s.includes('did not request a response channel'));
@@ -376,15 +386,16 @@ describe('ResponseChannelsTest', () => {
         launch('missingPublicationImage');
         const server = connect(driver1);
         const client = connect(driver2);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', 10001)!;
-        const pubReq = client.addPublication('aeron:udp?endpoint=localhost:10001', 10001)!;
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
+        const pubReq = client.addPublication(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
 
         await tests.awaitConnected(subReq);
         await tests.awaitConnected(pubReq);
 
         const image = subReq.imageAtIndex(0);
         const url =
-            'aeron:udp?control-mode=response|control=localhost:10002|response-correlation-id=' + image.correlationId();
+            `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|response-correlation-id=` +
+            image.correlationId();
 
         expect(() => client.addPublication(url, 10002)).toThrow();
         expectNoErrorsBut((s) => s.includes('image.correlationId=') && s.includes(' not found'));
@@ -394,8 +405,8 @@ describe('ResponseChannelsTest', () => {
         launch('unknownImage');
         const server = connect(driver1);
         const client = connect(driver2);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', 10001)!;
-        const pubReq = client.addPublication('aeron:udp?endpoint=localhost:10001', 10001)!;
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
+        const pubReq = client.addPublication(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
 
         await tests.awaitConnected(subReq);
         await tests.awaitConnected(pubReq);
@@ -403,7 +414,8 @@ describe('ResponseChannelsTest', () => {
         const image = subReq.imageAtIndex(0);
         const wrongCorrelationId = image.correlationId() + 10;
         const url =
-            'aeron:udp?control-mode=response|control=localhost:10002|response-correlation-id=' + wrongCorrelationId;
+            `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|response-correlation-id=` +
+            wrongCorrelationId;
 
         expect(() => client.addPublication(url, 10002)).toThrow();
         expectNoErrorsBut((s) => s.includes('not found'));
@@ -413,13 +425,13 @@ describe('ResponseChannelsTest', () => {
         launch('missingResponseCorrelationId');
         const server = connect(driver1);
         const client = connect(driver2);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', 10001)!;
-        const pubReq = client.addPublication('aeron:udp?endpoint=localhost:10001', 10001)!;
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
+        const pubReq = client.addPublication(`aeron:udp?endpoint=localhost:${PORT_10001}`, 10001)!;
 
         await tests.awaitConnected(subReq);
         await tests.awaitConnected(pubReq);
 
-        const url = 'aeron:udp?control-mode=response|control=localhost:10002';
+        const url = `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`;
 
         expect(() => client.addPublication(url, 10002)).toThrow();
         expectNoErrorsBut((s) => s.includes('control-mode=response was specified, but no response-correlation-id set'));
@@ -525,7 +537,7 @@ describe('ResponseChannelsTest', () => {
 
         expect(() =>
             aeron.addPublication(
-                'aeron:udp?endpoint=localhost:10000|response-correlation-id=' + wrongCorrelationId,
+                `aeron:udp?endpoint=localhost:${PORT_10000}|response-correlation-id=` + wrongCorrelationId,
                 10001,
             ),
         ).toThrow();
@@ -536,11 +548,11 @@ describe('ResponseChannelsTest', () => {
         launch('multipleConnections');
         const server = connect(driver1);
         const client = connect(driver1);
-        const responseChannel = 'aeron:udp?control-mode=response|control=localhost:10002';
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
+        const responseChannel = `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`;
+        const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, REQUEST_STREAM_ID)!;
         const subRsp = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
         const pubReq = client.addPublication(
-            'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRsp.registrationId(),
+            `aeron:udp?endpoint=localhost:${PORT_10001}|response-correlation-id=` + subRsp.registrationId(),
             REQUEST_STREAM_ID,
         )!;
 
@@ -562,12 +574,18 @@ describe('ResponseChannelsTest', () => {
     }, 15_000);
 
     it.each([
-        ['aeron:udp?endpoint=localhost:8282', 'aeron:udp?endpoint=localhost:8282|control-mode=response'],
-        ['aeron:udp?control=localhost:8282', 'aeron:udp?control=localhost:8282|control-mode=response'],
-        ['aeron:udp?control=localhost:8282', 'aeron:udp?control-mode=response|control=localhost:8282'],
-        ['aeron:udp?endpoint=localhost:5555|control-mode=response', 'aeron:udp?endpoint=localhost:5555'],
-        ['aeron:udp?control=localhost:5555|control-mode=response', 'aeron:udp?control=localhost:5555'],
-        ['aeron:udp?control-mode=response|control=localhost:5555', 'aeron:udp?control=localhost:5555'],
+        [
+            `aeron:udp?endpoint=localhost:${PORT_8282}`,
+            `aeron:udp?endpoint=localhost:${PORT_8282}|control-mode=response`,
+        ],
+        [`aeron:udp?control=localhost:${PORT_8282}`, `aeron:udp?control=localhost:${PORT_8282}|control-mode=response`],
+        [`aeron:udp?control=localhost:${PORT_8282}`, `aeron:udp?control-mode=response|control=localhost:${PORT_8282}`],
+        [
+            `aeron:udp?endpoint=localhost:${PORT_5555}|control-mode=response`,
+            `aeron:udp?endpoint=localhost:${PORT_5555}`,
+        ],
+        [`aeron:udp?control=localhost:${PORT_5555}|control-mode=response`, `aeron:udp?control=localhost:${PORT_5555}`],
+        [`aeron:udp?control-mode=response|control=localhost:${PORT_5555}`, `aeron:udp?control=localhost:${PORT_5555}`],
     ])('shouldRejectSubscriptionIfResponseConfigurationDoesNotMatch %s %s', (channel1, channel2) => {
         launch('responseConfigurationDoesNotMatch');
         const streamId = 42;
@@ -596,7 +614,8 @@ describe('ResponseChannelsTest', () => {
     it.each(['what', '-2', '-3'])('shouldRejectPublicationsWithBadResponseCorrelationIds %s', (rci) => {
         launch('badResponseCorrelationIds');
         const aeron = connect(driver1);
-        const channel = 'aeron:udp?endpoint=localhost:8282|control-mode=response|response-correlation-id=' + rci;
+        const channel =
+            `aeron:udp?endpoint=localhost:${PORT_8282}|control-mode=response|response-correlation-id=` + rci;
 
         expect(() => aeron.addExclusivePublication(channel, 42)).toThrow(RegistrationException);
         expectNoErrorsBut((s) =>
@@ -709,15 +728,15 @@ describe('ResponseChannelsTest', () => {
             launch('specifiedTermLength');
             const server = connect(driver1);
             const client = connect(driver1);
-            const responseChannel = 'aeron:udp?control-mode=response|control=localhost:10002';
-            const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
+            const responseChannel = `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`;
+            const subReq = server.addSubscription(`aeron:udp?endpoint=localhost:${PORT_10001}`, REQUEST_STREAM_ID)!;
             const protoRspPub = server.addExclusivePublication(
                 responseChannel + '|response-correlation-id=prototype',
                 RESPONSE_STREAM_ID,
             )!;
             const subRsp = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
             const pubReq = client.addPublication(
-                'aeron:udp?endpoint=localhost:10001|term-length=128k|response-correlation-id=' +
+                `aeron:udp?endpoint=localhost:${PORT_10001}|term-length=128k|response-correlation-id=` +
                     subRsp.registrationId(),
                 REQUEST_STREAM_ID,
             )!;
@@ -747,8 +766,8 @@ describe('ResponseChannelsTest', () => {
 
     it('shouldErrorCompletingUdpResponseSubscriptionSetupOnSessionMismatch', async () => {
         launch('sessionMismatch');
-        const reqChannel = 'aeron:udp?endpoint=localhost:10001';
-        const rspChannel = 'aeron:udp?control=localhost:10002|control-mode=response';
+        const reqChannel = `aeron:udp?endpoint=localhost:${PORT_10001}`;
+        const rspChannel = `aeron:udp?control=localhost:${PORT_10002}|control-mode=response`;
 
         const server = connect(driver2);
         const client = connect(driver1);

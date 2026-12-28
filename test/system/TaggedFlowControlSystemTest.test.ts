@@ -16,8 +16,12 @@ import { FlowControlTests } from '../support/FlowControlTests.js';
 import { FragmentRecorder } from '../support/FragmentRecorder.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
 
-const MULTICAST_URI = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost';
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_24326 = freeUdpPort();
+
+const MULTICAST_URI = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`;
 const STREAM_ID = 1001;
 
 const TERM_BUFFER_LENGTH = LogBufferDescriptor.TERM_MIN_LENGTH;
@@ -266,7 +270,7 @@ describe('TaggedFlowControlSystemTest', () => {
 
         const builder = new ChannelUriStringBuilder()
             .media('udp')
-            .endpoint('224.20.30.39:24326')
+            .endpoint(`224.20.30.39:${PORT_24326}`)
             .networkInterface('localhost');
 
         const uriWithGroupTag = builder.groupTag(groupTag).flowControl(null).build();
@@ -339,7 +343,7 @@ describe('TaggedFlowControlSystemTest', () => {
 
         const builder = new ChannelUriStringBuilder()
             .media('udp')
-            .endpoint('224.20.30.41:24326')
+            .endpoint(`224.20.30.41:${PORT_24326}`)
             .networkInterface('localhost');
 
         const plainUri = builder.build();
@@ -373,9 +377,9 @@ describe('TaggedFlowControlSystemTest', () => {
 
     it('shouldHandleSenderLimitCorrectlyWithMinGroupSize', async () => {
         begin('shouldHandleSenderLimitCorrectlyWithMinGroupSize');
-        const publisherUri = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost|fc=tagged,g:123/1';
-        const groupSubscriberUri = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost|gtag=123';
-        const subscriberUri = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost';
+        const publisherUri = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost|fc=tagged,g:123/1`;
+        const groupSubscriberUri = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost|gtag=123`;
+        const subscriberUri = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`;
 
         driverBConfig.push((context) => context.imageLivenessTimeoutNs(500 * MS));
 

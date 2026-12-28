@@ -12,8 +12,12 @@ import type { MediaDriver } from '../../src/driver/MediaDriver.js';
 import { MaxMulticastFlowControlSupplier } from '../../src/driver/MaxMulticastFlowControlSupplier.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
 
-const MULTICAST_URI = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost';
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_24326 = freeUdpPort();
+
+const MULTICAST_URI = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`;
 const STREAM_ID = 1001;
 
 const TERM_BUFFER_LENGTH = LogBufferDescriptor.TERM_MIN_LENGTH;

@@ -386,6 +386,8 @@ the counts are current, and every `it.skip` is listed with its reason.
 | (no Java file) | `test/extra/driver/media/MultiRcvDestinationCloseExtraTest.test.ts` | Port-only (D120): a destination that fails to close is counted in the `ERRORS` counter and reaches the application error handler. |
 | (no Java file) | `test/support/FragmentRecorder.ts` | Port-only (phase 3, T7, D115): the `mock(FragmentHandler.class)` of the ported system tests, which records the offset and length of each fragment. |
 | `aeron:aeron-system-tests/src/test/java/io/aeron/FlowControlTests.java` | `test/support/FlowControlTests.ts` | The helpers of the flow control system tests (`awaitConnectionAndStatusMessages`, `findCounterIdByRegistrationId`). `Tests.sleep(1)` loops are `drainUntil` (phase 3, T8, D115). |
+| `aeron:aeron-samples/src/main/java/io/aeron/response/ResponseClient.java` | `test/support/ResponseClient.ts` | Sample used by `ResponseChannelsTest`; test support. |
+| `aeron:aeron-samples/src/main/java/io/aeron/response/ResponseServer.java` | `test/support/ResponseServer.ts` | As `ResponseClient`. The image queues are arrays (one thread), the session map a `Map`. |
 | `aeron:aeron-test-support/src/main/java/io/aeron/test/CountingFragmentHandler.java` | `test/support/CountingFragmentHandler.ts` | The fragment handler of `MultiDestinationCastTest` (phase 3, T9, D115). |
 | (no Java file) | `test/system/MultiDestinationCastWithoutSpyExtraTest.test.ts` | Port-only (phase 3, T9, D115): the four tests of `MultiDestinationCastTest` that have an `aeron-spy` subscription (not ported), run without that subscription. |
 | (no Java file) | `test/system/netsim/MultiDestinationLossPropertiesTest.test.ts`, `test/support/SimRandomness.ts` | Port-only (phase 3, T11, D117): six scenarios of 200 seeds each over the simulated network (`SimWorld`): multicast with three receivers (each draws its own loss), dynamic MDC and manual MDC with three destinations, MDS with two destinations that carry the same stream, min flow control with a slow receiver that dies and is timed out, and tagged flow control with an untagged receiver that never reads. In each, what was produced equals what was consumed, per receiver: in order, no duplicates (a receiver that is dropped, or does not gate, has read the start of the stream). The min flow control streams start when the sender counts all their receivers (a receiver whose first status message was lost is left behind by the protocol). A failing seed is printed with its scenario and goes to `REGRESSION_SEEDS` as a named case; `seedDriverRandomness` fixes the ids, the nak delays and the receiver ids of the drivers from the seed, so that the same seed is the same run (a test of the file checks it). |
@@ -512,11 +514,14 @@ the counts are current, and every `it.skip` is listed with its reason.
 | `aeron:aeron-system-tests/src/test/java/io/aeron/MultiDestinationCastTest.java` | `test/system/MultiDestinationCastTest.test.ts` | 14 | 14 | Phase 3, T9. System test (D115), manual clock. 5 skipped (below). Adapted (below). |
 | `aeron:aeron-system-tests/src/test/java/io/aeron/MultiDestinationSubscriptionTest.java` | `test/system/MultiDestinationSubscriptionTest.test.ts` | 25 | 25 | Phase 3, T10. System test (D115), manual clock. 8 skipped (below). The `@ParameterizedTest` is an `it.for` table with Java's one row. Found the driver's destination close (D120). Adapted (below). |
 | `aeron:aeron-system-tests/src/test/java/io/aeron/MdsAndMdcInteractionTest.java` | `test/system/MdsAndMdcInteractionTest.test.ts` | 2 | 2 | Phase 3, T10. System test (D115), manual clock. Adapted (below). |
+| `aeron:aeron-system-tests/src/test/java/io/aeron/ResponseChannelsTest.java` | `test/system/ResponseChannelsTest.test.ts` | 21 | 21 | System test (D115), real clock. 2 skipped (IPC, below). The parameterized methods are `it.each`. |
 
 ## Skipped tests
 
 | TypeScript test | Test | Reason |
 |---|---|---|
+| `test/system/ResponseChannelsTest.test.ts` | shouldConnectResponsePublicationUsingImageAndIpc | IPC is not ported (spec D54). |
+| `test/system/ResponseChannelsTest.test.ts` | shouldErrorAddingResponseIpcPublicationOnSessionMismatch | IPC is not ported (spec D54). |
 | `test/agrona/SystemUtilTest.test.ts` | shouldDoNothingToSystemPropsWhenLoadingFileWhichDoesNotExist | no JVM equivalent: System properties and `loadPropertiesFile` (files, classpath, URLs) are not ported |
 | `test/agrona/SystemUtilTest.test.ts` | shouldMergeMultiplePropFilesTogether | no JVM equivalent: System properties and `loadPropertiesFiles` are not ported |
 | `test/agrona/SystemUtilTest.test.ts` | shouldOverrideSystemPropertiesWithConfigFromPropFile | no JVM equivalent: System properties and `loadPropertiesFiles` are not ported |

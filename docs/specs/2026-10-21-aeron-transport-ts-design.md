@@ -67,6 +67,8 @@ file by file.
   `init-term-id`/`term-id`/`term-offset`, `mtu`, `term-length`, `rcv-wnd`, `so-sndbuf`/`so-rcvbuf`, `linger`,
   `reliable`, `sparse`, `tether`, `group`, `gtag`, `fc`, `cc` (static only), `ttl`, `interface`, `nak-delay`,
   `untethered-*`, `eos`, `rejoin`.
+- **Response channels:** `control-mode=response` with `response-correlation-id` (and `prototype`), `RSP_SETUP`, on the
+  requesting and the responding side. Rune connects this way by default, so that replies pass NAT.
 - **Status counters** (`io.aeron.driver.status`): the per-stream positions (`PublisherLimit`, `SenderPos`,
   `SenderLimit`, `ReceiverHwm`, `ReceiverPos`, `SubscriberPos`, ...) and `SystemCounters`, held in an in-memory
   counters store (§5.1).
@@ -82,7 +84,6 @@ file by file.
 | Memory-mapped files (`MappedRawLog`, `FileStoreLogFactory`, loss report file) | Log buffers are in-memory `ArrayBuffer`s. |
 | Driver name resolver / gossip (`DriverNameResolver*`, `UdpNameResolutionTransport`, `ResolutionEntryFlyweight` use) | Optional Aeron feature. Hostnames resolve through `dns.lookup` (`DefaultNameResolver`). |
 | ATS (encrypted transport, frame types 0x08–0x0A) | Aeron Premium only, not in open-source Aeron. |
-| Response channels (`control-mode=response`, `RSP_SETUP` use) | A newer feature that Rune does not use. The flyweight is ported; the flow is a later phase. |
 | `CubicCongestionControlSupplier` | Not needed: `DefaultCongestionControlSupplier` selects `CubicCongestionControl` (ported in phase 2 task T10, not the default) with `cc=cubic`. |
 | Driver logging agents (`DriverLog`) | Diagnostics, not transport. (`DutyCycleTracker` is ported: the agents call it every cycle. `NativeResourceAgent` and the termination validators are ported with the conductor, T18.) |
 | Client counters (`Aeron.addCounter`, `Counter`, `CounterLink`, static counters) | Not used by Rune. The driver's own counters are in scope. |
@@ -553,7 +554,8 @@ line and adds "Modified/ported to TypeScript".
 
 ## 11. Decisions (confirmed by the owner, 2026-10-21)
 1. **Java 1.53.3 is the one-to-one source** for code and tests; C 1.53.3 is the interop peer (§2).
-2. **Scope cuts in §3 stand.** UDP only: no IPC, no spy, no response channels, no name-resolver gossip in v1.
+2. **Scope cuts in §3 stand.** UDP only: no IPC, no spy, no name-resolver gossip in v1. Response channels, first
+   cut here, are in scope since Rune connects through them (§3).
 3. **vitest**, Node ≥ 22, ESM only.
 4. **Apache-2.0** for the repo.
 5. **The initial commit (README, LICENSE, NOTICE, this spec) goes straight to `main`.** After that, work happens on

@@ -193,14 +193,21 @@ const MAX_CALIBRATED_ITERATIONS = 32_000_000;
 const MIN_CONTROL_COLLECTIONS = 16;
 export const MAX_ATTEMPTS = 6;
 
-/** Half a heap number: a loop whose heap grows by more per iteration allocates one. */
-const MAX_BYTES_PER_ITERATION = 8;
-/** What the observer and the event loop may leave beside a loop, and never more than half of what it may grow by. */
+/**
+ * An eighth of a heap number: a loop that allocates a number in only some of its iterations is seen too. Loops that
+ * allocate nothing measured below 1.8 bytes per iteration.
+ */
+const MAX_BYTES_PER_ITERATION = 2;
+/**
+ * What the observer and the event loop may leave beside a loop, and no more than RESIDUE_BYTES_PER_ITERATION for a short
+ * one, so that the residue cannot hide what a short loop allocates.
+ */
 const MAX_RESIDUE = 256 * 1024;
+const RESIDUE_BYTES_PER_ITERATION = 4;
 
 /** The most the young generation may grow over `iterations` of a loop that allocates nothing and that no collection interrupted. */
 function maxYoungGrowth(iterations: number): number {
-    return iterations * MAX_BYTES_PER_ITERATION + Math.min(MAX_RESIDUE, (iterations * MAX_BYTES_PER_ITERATION) / 2);
+    return iterations * MAX_BYTES_PER_ITERATION + Math.min(MAX_RESIDUE, iterations * RESIDUE_BYTES_PER_ITERATION);
 }
 
 /** A failed attempt that grew the heap by more than this (or twice the control's growth) retained what it allocated. */
@@ -251,10 +258,10 @@ async function measureAttempts(
 
 /**
  * Runs the loop and expects it to allocate at most `heapNumbers` heap numbers per iteration: when 0, at most one minor
- * collection, and in one attempt no collection and a heap that grew by less than a heap number per iteration. Otherwise the iteration count is doubled until the control loop (one heap number per
+ * collection, and in one attempt no collection and a young generation that grew by no more than `maxYoungGrowth`. Otherwise the iteration count is doubled until the control loop (one heap number per
  * iteration) causes at least 16 minor collections, so that the comparison has resolution, and the loop must cause no
  * more than `heapNumbers` times the control's collections, plus a slack of max(2, control / 8). The loop is measured
- * up to 6 times and the minimum is asserted (see minimumCollections); the control is measured once.
+ * up to 6 times and the minimum is asserted (see measureAttempts); the control is measured once.
  */
 export async function expectNoAllocation(
     run: (iterations: number) => void,

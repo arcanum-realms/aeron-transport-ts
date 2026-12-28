@@ -16,6 +16,15 @@ function boxesOneNumber(n: number): void {
     }
 }
 
+/** One boxed number in every second call: 8 bytes per iteration. */
+function boxesEverySecondTime(n: number): void {
+    for (let i = 0; i < n; i++) {
+        if (0 === (i & 1)) {
+            boxed = i + 0.5;
+        }
+    }
+}
+
 function allocatesNothing(n: number): void {
     for (let i = 0; i < n; i++) {
         small = (small + i) & 0xffff;
@@ -33,6 +42,17 @@ describe('AllocationHelperRegression', () => {
                 );
             }
             expect(boxed).toBeGreaterThan(0);
+        },
+    );
+
+    it.each([30_000, 300_000, 2_000_000])(
+        'aLoopThatBoxesOneNumberEverySecondIterationFailsEveryTimeRegression with %i iterations',
+        async (iterations) => {
+            for (let i = 0; i < TIMES; i++) {
+                await expect(expectNoAllocation(boxesEverySecondTime, iterations), `time ${i}`).rejects.toThrow(
+                    /allocat|minor collections/,
+                );
+            }
         },
     );
 

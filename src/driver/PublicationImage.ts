@@ -28,7 +28,7 @@ import type { UnsafeBuffer } from '../agrona/concurrent/UnsafeBuffer.js';
 import type { AtomicCounter } from '../agrona/concurrent/status/AtomicCounter.js';
 import type { Position } from '../agrona/concurrent/status/Position.js';
 import type { ReadablePosition } from '../agrona/concurrent/status/ReadablePosition.js';
-import { ByteOrder, Long } from '../agrona/jdk.js';
+import { ByteOrder, Long, DUE_NOW_OFFSET_NS } from '../agrona/jdk.js';
 import { arraysCopyOf } from '../agrona/jdkUtil.js';
 import { ErrorCode } from '../client/ErrorCode.js';
 import { FrameDescriptor } from '../client/logbuffer/FrameDescriptor.js';
@@ -477,7 +477,7 @@ export class PublicationImage implements LossHandler, DriverManagedResource, Sub
             }
 
             if (this.isSendingEosSm) {
-                this.nextSmDeadlineNs = nowNs - 1;
+                this.nextSmDeadlineNs = nowNs - DUE_NOW_OFFSET_NS;
             }
 
             this.state(State.DRAINING);
@@ -779,7 +779,7 @@ export class PublicationImage implements LossHandler, DriverManagedResource, Sub
                 this.timeOfLastStateChangeNs = nowNs;
 
                 this.isSendingEosSm = true;
-                this.nextSmDeadlineNs = nowNs - 1;
+                this.nextSmDeadlineNs = nowNs - DUE_NOW_OFFSET_NS;
                 this.state(State.DRAINING);
             }
         }
@@ -797,7 +797,7 @@ export class PublicationImage implements LossHandler, DriverManagedResource, Sub
 
         if (this.isNextSmDeadlineResetRequested) {
             this.isNextSmDeadlineResetRequested = false;
-            this.nextSmDeadlineNs = nowNs - 1;
+            this.nextSmDeadlineNs = nowNs - DUE_NOW_OFFSET_NS;
         }
 
         const hasSmTimedOut = this.smEnabled && this.nextSmDeadlineNs - nowNs < 0;

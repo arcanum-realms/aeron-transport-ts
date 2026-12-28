@@ -31,6 +31,7 @@ import type { Subscription } from '../../src/client/Subscription.js';
 import type { MediaDriver } from '../../src/driver/MediaDriver.js';
 import { SystemCounterDescriptor } from '../../src/driver/status/SystemCounterDescriptor.js';
 import { ResponseClient } from '../support/ResponseClient.js';
+import { retryWhileClosing } from '../support/RetryWhileClosing.js';
 import { ResponseServer } from '../support/ResponseServer.js';
 import type { ResponseHandler } from '../support/ResponseServer.js';
 import { systemTests } from '../support/SystemTests.js';
@@ -119,9 +120,20 @@ describe('ResponseChannelsTest', () => {
         }, 'the end of the ' + ms + ' ms window');
     }
 
-    /** No error of a driver or client other than the ones the test says to ignore. */
+    /** `add`, repeated while its channel is closing after the close that came just before. */
+    function addWhenFree<T>(add: () => T): Promise<T> {
+        return retryWhileClosing(add, (condition) => until(condition, 'the channel to be free'));
+    }
+
+    /**
+     * No error of a driver or client other than the ones the test says to ignore, both now and after everything has
+     * been closed. It is the last step of a test: it closes the drivers and clients.
+     */
     function expectNoErrorsBut(ignored: (message: string) => boolean = () => false): void {
         expect(tests.errors().filter((e) => !ignored(String(e)))).toEqual([]);
+        const all = tests.nodes.map((node) => node.errors);
+        tests.close();
+        expect(all.flat().filter((e) => !ignored(String(e)))).toEqual([]);
     }
 
     it('shouldReceiveResponsesOnAPerClientBasis', async () => {
@@ -238,15 +250,20 @@ describe('ResponseChannelsTest', () => {
 
         await until(() => !subReq.isConnected(), 'request subscription to disconnect');
 
-        const pubReqB = client.addPublication(
-            'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRspB.registrationId(),
-            REQUEST_STREAM_ID,
-        )!;
+        const pubReqB = await addWhenFree(
+            () =>
+                client.addPublication(
+                    'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRspB.registrationId(),
+                    REQUEST_STREAM_ID,
+                )!,
+        );
         await tests.awaitConnected(subReq);
         await tests.awaitConnected(pubReqB);
 
         const imageB = subReq.imageAtIndex(0);
-        const pubRspB = client.addPublication(urlPrefix + imageB.correlationId(), responseStreamIdB)!;
+        const pubRspB = await addWhenFree(
+            () => client.addPublication(urlPrefix + imageB.correlationId(), responseStreamIdB)!,
+        );
         await tests.awaitConnected(subRspB);
         await tests.awaitConnected(pubRspB);
         pubRspB.close();

@@ -14,9 +14,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Aeron } from '../../src/client/Aeron.js';
 import type { ConcurrentPublication } from '../../src/client/ConcurrentPublication.js';
-import { ErrorCode } from '../../src/client/ErrorCode.js';
-import { RegistrationException } from '../../src/client/exceptions/RegistrationException.js';
 import { mulberry32 } from '../support/Random.js';
+import { retryWhileClosing } from '../support/RetryWhileClosing.js';
 import { driveUntil as driveUntilTurns } from '../support/SystemRig.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -29,7 +28,12 @@ function haveDriver(): boolean {
 
 /** The helpers exist and are not older than their sources. */
 function haveHelpers(): boolean {
-    const helpers = ['interop_publisher', 'interop_subscriber', 'interop_response_server', 'interop_response_requester'];
+    const helpers = [
+        'interop_publisher',
+        'interop_subscriber',
+        'interop_response_server',
+        'interop_response_requester',
+    ];
     const sources = [...helpers.map((name) => name + '.c'), 'interop_common.h', 'interop_response_common.h'].map(
         (name) => join(ROOT, 'test', 'interop', 'c', name),
     );
@@ -88,26 +92,10 @@ export async function addPublicationWhenFree(
     streamId: number,
     capMs = 20_000,
 ): Promise<ConcurrentPublication> {
-    let publication: ConcurrentPublication | null = null;
-    await driveUntil(
-        () => {
-            try {
-                publication = aeron.addPublication(channel, streamId) as ConcurrentPublication;
-                return true;
-            } catch (e) {
-                if (
-                    e instanceof RegistrationException &&
-                    e.errorCode() === ErrorCode.RESOURCE_TEMPORARILY_UNAVAILABLE
-                ) {
-                    return false;
-                }
-                throw e;
-            }
-        },
-        'the channel ' + channel + ' to be free for a new publication',
-        capMs,
+    return retryWhileClosing(
+        () => aeron.addPublication(channel, streamId) as ConcurrentPublication,
+        (condition) => driveUntil(condition, 'the channel ' + channel + ' to be free for a new publication', capMs),
     );
-    return publication as unknown as ConcurrentPublication;
 }
 
 /** Aeron's own test groups; the tests run one at a time, so a group is reused and only the port is fresh. */

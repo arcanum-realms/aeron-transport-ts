@@ -671,18 +671,29 @@ export class DriverConductor implements Agent {
 
         const subscriptions = this.pendingSubscriptionCleanups;
         for (let i = subscriptions.length - 1; i >= 0; i--) {
-            if (this.tryCleanupSubscriptionLink(subscriptions[i] as SubscriptionLink)) {
-                ArrayListUtil.fastUnorderedRemove(subscriptions, i);
-                workCount++;
+            try {
+                if (!this.tryCleanupSubscriptionLink(subscriptions[i] as SubscriptionLink)) {
+                    continue;
+                }
+            } catch (ex) {
+                // a cleanup that throws would throw again in every duty cycle: it is dropped
+                this.recordError(ex as Error);
             }
+            ArrayListUtil.fastUnorderedRemove(subscriptions, i);
+            workCount++;
         }
 
         const publications = this.pendingPublicationCleanups;
         for (let i = publications.length - 1; i >= 0; i--) {
-            if (this.tryCleanupPublication(publications[i] as NetworkPublication)) {
-                ArrayListUtil.fastUnorderedRemove(publications, i);
-                workCount++;
+            try {
+                if (!this.tryCleanupPublication(publications[i] as NetworkPublication)) {
+                    continue;
+                }
+            } catch (ex) {
+                this.recordError(ex as Error);
             }
+            ArrayListUtil.fastUnorderedRemove(publications, i);
+            workCount++;
         }
 
         const endpoints = this.pendingReceiveEndpointCloses;
@@ -726,12 +737,21 @@ export class DriverConductor implements Agent {
             return true;
         }
 
-        // at most the removal of the subscription and the close of the endpoint (a response one has no removal)
-        if (!hasRoom(this.receiverCommandQueue, subscription.isResponse() ? 1 : 2)) {
+        // A response subscription whose setup is not COMPLETE (pending or failed) is counted as a response reference
+        // only, even with a `session-id`, and the receiver was never told of it (spec D139).
+        const isAwaitingResponseSetup =
+            subscription.isResponse() &&
+            NetworkSubscriptionLink.ResponseSetupState.COMPLETE !==
+                (subscription as NetworkSubscriptionLink).responseSetupState();
+
+        // the removal of the subscription and the close of the endpoint; only the close while awaiting the setup
+        if (!hasRoom(this.receiverCommandQueue, isAwaitingResponseSetup ? 1 : 2)) {
             return false;
         }
 
-        if (subscription.hasSessionId()) {
+        if (isAwaitingResponseSetup) {
+            channelEndpoint.decResponseRefToStream(subscription.streamId());
+        } else if (subscription.hasSessionId()) {
             if (0 === channelEndpoint.decRefToStreamAndSession(subscription.streamId(), subscription.sessionId())) {
                 this.receiverProxy.removeSubscription(
                     channelEndpoint,
@@ -739,8 +759,6 @@ export class DriverConductor implements Agent {
                     subscription.sessionId(),
                 );
             }
-        } else if (subscription.isResponse()) {
-            channelEndpoint.decResponseRefToStream(subscription.streamId());
         } else {
             if (0 === channelEndpoint.decRefToStream(subscription.streamId())) {
                 this.receiverProxy.removeSubscription(channelEndpoint, subscription.streamId());

@@ -20,6 +20,7 @@ import {
     sequences,
     type Plan,
 } from '../support/SystemRig.js';
+import { isChannelClosing } from '../support/RetryWhileClosing.js';
 import { freeUdpPort } from '../support/Udp.js';
 import { InteropEnv, driveUntil, interopAvailable, interopSkipReason } from './InteropRig.js';
 import type { ChildHandle } from './InteropRig.js';
@@ -61,23 +62,32 @@ describe.skipIf(!interopAvailable)(
     'Response channel interop between TypeScript and Aeron C' + (interopSkipReason ?? ''),
     () => {
         const env = new InteropEnv();
-        const nodes: SystemNode[] = [];
-        const closers: (() => void)[] = [];
 
+        // the nodes are closers of the environment, which runs every closer even when one throws
         afterEach((context) => {
-            for (const close of closers.splice(0)) {
-                close();
-            }
-            for (const node of nodes.splice(0)) {
-                node.close();
-            }
             env.dispose(context.task.result?.state === 'fail');
         });
 
         function node(): SystemNode {
             const result = new SystemNode();
-            nodes.push(result);
+            env.onDispose(() => result.close());
             return result;
+        }
+
+        /** Fails at once, with all the helper printed, when it has exited: a helper that serves must stay. */
+        function expectRunning(helper: ChildHandle): void {
+            if (helper.hasExited()) {
+                throw new Error(helper.name + ' ended early: ' + helper.dump());
+            }
+        }
+
+        /** Whether the helper has printed `event`; fails at once when it exited without it. */
+        function printed(helper: ChildHandle, event: string): boolean {
+            if (helper.count(event) > 0) {
+                return true;
+            }
+            expectRunning(helper);
+            return false;
         }
 
         async function cServer(ch: Channels, sizes: readonly number[], extra: string[] = []): Promise<ChildHandle> {
@@ -117,12 +127,22 @@ describe.skipIf(!interopAvailable)(
                     ch.responseControl,
                     RESPONSE_STREAM_ID,
                 );
-                closers.push(() => this.client.close());
             }
+
+            /** Set for a requester that connects right after one on the same channels has closed. */
+            public retriesClosing = false;
 
             /** One turn: poll the responses and, once connected, offer requests. */
             public step(): boolean {
-                this.client.doWork();
+                try {
+                    this.client.doWork();
+                } catch (e) {
+                    // the deadline is the one of the wait that steps the requester
+                    if (this.retriesClosing && isChannelClosing(e)) {
+                        return false;
+                    }
+                    throw e;
+                }
                 if (this.client.isConnected()) {
                     this.producer ??= new Producer(this.client.publication(), this.work, this.maxLength);
                     this.producer.offerSome(8);
@@ -165,7 +185,6 @@ describe.skipIf(!interopAvailable)(
                     ch.responseControl,
                     RESPONSE_STREAM_ID,
                 );
-                closers.push(() => this.server.close());
                 this.server.doWork();
             }
 
@@ -237,7 +256,14 @@ describe.skipIf(!interopAvailable)(
             const server = await cServer(ch, sizes);
             const requester = new TsRequester(ch, planOf(sizes, 0), Math.max(...sizes), node());
 
-            await driveUntil(() => requester.step(), 'all the responses', CAP_MS);
+            await driveUntil(
+                () => {
+                    expectRunning(server);
+                    return requester.step();
+                },
+                'all the responses',
+                CAP_MS,
+            );
 
             requester.expectOwnResponses();
             server.closeInput();
@@ -250,7 +276,7 @@ describe.skipIf(!interopAvailable)(
             const server = new TsServer(ch);
             const requester = await cRequester(ch, sizes, 0);
 
-            await server.runUntil(() => requester.count('summary') > 0, 'the summary of the C requester');
+            await server.runUntil(() => printed(requester, 'summary'), 'the summary of the C requester');
 
             expectAnswered(requester);
             expect(server.problems).toEqual([]);
@@ -266,6 +292,32 @@ describe.skipIf(!interopAvailable)(
 
             await driveUntil(
                 () => {
+                    expectRunning(server);
+                    const doneA = a.step();
+                    const doneB = b.step();
+                    return doneA && doneB;
+                },
+                'all the responses of both requesters',
+                CAP_MS,
+            );
+
+            a.expectOwnResponses();
+            b.expectOwnResponses();
+            expect(a.consumed.sessionIds[0]).not.toBe(b.consumed.sessionIds[0]);
+            expect(server.count('open')).toBe(2);
+        });
+
+        // two connections of one process: one driver, one receive endpoint, one stream, told apart by the session only
+        it.each(SIZES)('twoRequestersOnOneNodeEachGetOnlyTheirOwnReplies %s', async (_name, sizes) => {
+            const ch = channels();
+            const server = await cServer(ch, sizes);
+            const own = node();
+            const a = new TsRequester(ch, planOf(sizes, 0), Math.max(...sizes), own);
+            const b = new TsRequester(ch, planOf(sizes, SECOND_FIRST), Math.max(...sizes), own);
+
+            await driveUntil(
+                () => {
+                    expectRunning(server);
                     const doneA = a.step();
                     const doneB = b.step();
                     return doneA && doneB;
@@ -286,7 +338,11 @@ describe.skipIf(!interopAvailable)(
             const a = await cRequester(ch, sizes, 0);
             const b = await cRequester(ch, sizes, SECOND_FIRST);
 
-            await server.runUntil(() => a.count('summary') > 0 && b.count('summary') > 0, 'both C requesters');
+            await server.runUntil(() => {
+                const doneA = printed(a, 'summary');
+                const doneB = printed(b, 'summary');
+                return doneA && doneB;
+            }, 'both C requesters');
 
             expect(expectAnswered(a)).not.toBe(expectAnswered(b));
             expect(server.problems).toEqual([]);
@@ -300,14 +356,29 @@ describe.skipIf(!interopAvailable)(
             const server = await cServer(ch, sizes);
             const own = node();
             const first = new TsRequester(ch, planOf(sizes, 0), Math.max(...sizes), own);
-            await driveUntil(() => first.step(), 'all the first responses', CAP_MS);
+            await driveUntil(
+                () => {
+                    expectRunning(server);
+                    return first.step();
+                },
+                'all the first responses',
+                CAP_MS,
+            );
             first.expectOwnResponses();
 
             first.client.close();
-            await driveUntil(() => server.count('close') > 0, 'the end of the first session', CAP_MS);
+            await driveUntil(() => printed(server, 'close'), 'the end of the first session', CAP_MS);
 
             const second = new TsRequester(ch, planOf(sizes, SECOND_FIRST), Math.max(...sizes), own);
-            await driveUntil(() => second.step(), 'all the second responses', CAP_MS);
+            second.retriesClosing = true;
+            await driveUntil(
+                () => {
+                    expectRunning(server);
+                    return second.step();
+                },
+                'all the second responses',
+                CAP_MS,
+            );
             second.expectOwnResponses();
 
             const [openA, openB] = server.ofKind('open');
@@ -320,14 +391,14 @@ describe.skipIf(!interopAvailable)(
             const ch = channels();
             const server = new TsServer(ch);
             const first = await cRequester(ch, sizes, 0);
-            await server.runUntil(() => first.count('summary') > 0, 'the first C requester');
+            await server.runUntil(() => printed(first, 'summary'), 'the first C requester');
             const firstSession = expectAnswered(first);
 
             first.closeInput();
             await server.runUntil(() => 0 === server.server.sessionCount(), 'the end of the first session');
 
             const second = await cRequester(ch, sizes, SECOND_FIRST);
-            await server.runUntil(() => second.count('summary') > 0, 'the second C requester');
+            await server.runUntil(() => printed(second, 'summary'), 'the second C requester');
 
             expect(expectAnswered(second)).not.toBe(firstSession);
             expect(server.problems).toEqual([]);
@@ -339,8 +410,15 @@ describe.skipIf(!interopAvailable)(
             const ch = channels();
             const own = node();
             const subscription = own.aeron.addSubscription(ch.request, REQUEST_STREAM_ID)!;
-            await cRequester(ch, [100], 0);
-            await driveUntil(() => subscription.imageCount() > 0, 'the request image', CAP_MS);
+            const requester = await cRequester(ch, [100], 0);
+            await driveUntil(
+                () => {
+                    expectRunning(requester);
+                    return subscription.imageCount() > 0;
+                },
+                'the request image',
+                CAP_MS,
+            );
             const wrong = subscription.imageAtIndex(0).correlationId() + 1_000_000;
 
             let exception: unknown = null;
@@ -362,7 +440,7 @@ describe.skipIf(!interopAvailable)(
             await driveUntil(
                 () => {
                     requester.step();
-                    return server.count('error') > 0;
+                    return printed(server, 'error');
                 },
                 'the error of the C server',
                 CAP_MS,

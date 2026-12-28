@@ -405,6 +405,134 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         expect(errors).toEqual([]);
     });
 
+    function responseReferences(endpoint: ReceiveChannelEndpoint): { isEmpty(): boolean } {
+        return (endpoint as unknown as { responseRefCountByStreamIdMap: { isEmpty(): boolean } })
+            .responseRefCountByStreamIdMap;
+    }
+
+    /** An active image on another endpoint. */
+    function activeImage(port: number, streamId: number): PublicationImage {
+        driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:' + port, streamId);
+        settle();
+        const link = conductor.subscriptionLinks[conductor.subscriptionLinks.length - 1] as SubscriptionLink;
+        const address = new InetSocketAddress('127.0.0.1', 41001);
+        conductor.onCreatePublicationImage(
+            18,
+            streamId,
+            0,
+            0,
+            0,
+            LogBufferDescriptor.TERM_MIN_LENGTH,
+            1408,
+            0,
+            0,
+            address,
+            address,
+            link.channelEndpoint() as ReceiveChannelEndpoint,
+        );
+        for (let i = 0; i < 50 && conductor.publicationImages.length === 0; i++) {
+            cycle();
+        }
+        expect(conductor.publicationImages.length).toBe(1);
+        const image = conductor.publicationImages[0] as PublicationImage;
+        image.activate();
+        return image;
+    }
+
+    /** A response subscription with a `session-id`, closed by `close` before its setup has completed. */
+    function closedBeforeSetup(setup: 'pending' | 'error', close: 'command' | 'timeout'): void {
+        const clock = new CachedNanoClock();
+        const epoch = new CachedEpochClock();
+        newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY, LogBufferDescriptor.TERM_MIN_LENGTH, clock, epoch);
+        const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
+        const registrationId = driverProxy.addSubscription(
+            'aeron:udp?control-mode=response|control=127.0.0.1:30500|session-id=42',
+            5200,
+        );
+        settle();
+        const link = conductor.subscriptionLinks[0] as NetworkSubscriptionLink;
+        const endpoint = link.channelEndpoint() as ReceiveChannelEndpoint;
+        if ('error' === setup) {
+            conductor.responseSetup(registrationId, 43);
+            expect(link.responseSetupState()).toBe(NetworkSubscriptionLink.ResponseSetupState.ERROR);
+            expect(errors.length).toBe(1); // the session-id mismatch, which this setup is for
+            errors.length = 0;
+        }
+        const image = activeImage(30501, 5201);
+        drain(queue);
+        const proxy = (conductor as unknown as { receiverProxy: object }).receiverProxy as {
+            closeReceiveChannelEndpoint(e: ReceiveChannelEndpoint): void;
+        };
+        const closed = vi.spyOn(proxy, 'closeReceiveChannelEndpoint');
+        const closes = (): number => closed.mock.calls.filter(([e]) => e === endpoint).length;
+
+        if ('command' === close) {
+            conductor.onRemoveSubscription(registrationId, 77);
+        }
+        const step = Configuration.timerIntervalNs() + 1;
+        const turn = (): void => {
+            drain(queue);
+            clock.advance(step);
+            if ('timeout' === close) {
+                epoch.advance(Math.ceil(step / 1_000_000));
+            }
+            cycle();
+        };
+        for (let i = 0; i < 100 && 0 === closes(); i++) {
+            turn();
+        }
+        expect(closes()).toBe(1);
+        expect(responseReferences(endpoint).isEmpty()).toBe(true);
+
+        // only now does the image drain: it goes to linger only if the timers still reach the images
+        image.deactivate();
+        for (let i = 0; i < 10 && PublicationImage.State.DRAINING === imageState(image); i++) {
+            turn();
+        }
+        expect(imageState(image)).not.toBe(PublicationImage.State.DRAINING);
+        expect(closes()).toBe(1);
+        expect(errors).toEqual([]);
+    }
+
+    // mutation: cleanupSubscriptionLink takes the session branch for a response subscription that awaits its setup
+    it.each(['pending', 'error'] as const)(
+        'closing a response subscription with a session-id whose setup is %s closes its endpoint Regression',
+        (setup) => closedBeforeSetup(setup, 'command'),
+    );
+
+    it.each(['pending', 'error'] as const)(
+        'a client timeout with a response subscription with a session-id whose setup is %s closes its endpoint and the timers go on Regression',
+        (setup) => closedBeforeSetup(setup, 'timeout'),
+    );
+
+    // mutation: retryPendingCleanups keeps a cleanup that throws
+    it('a deferred cleanup that throws is recorded once and dropped, and the others are done Regression', () => {
+        newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
+        const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
+        const healthy = driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30600', 6000);
+        const broken = driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30601', 6001);
+        settle();
+        const links = [...conductor.subscriptionLinks] as SubscriptionLink[];
+        const endpoints = links.map((link) => link.channelEndpoint() as ReceiveChannelEndpoint);
+        drain(queue);
+
+        fill(queue);
+        // the retries go from the end of the list: the broken one is retried first
+        conductor.onRemoveSubscription(healthy, 77);
+        conductor.onRemoveSubscription(broken, 78);
+        (endpoints[1] as ReceiveChannelEndpoint).decRefToStream(6001); // its own release will now throw
+
+        drain(queue);
+        for (let i = 0; i < 5; i++) {
+            cycle();
+        }
+
+        expect(errors.length).toBe(1);
+        expect(String(errors[0])).toContain('unknown stream Id: 6001');
+        expect((endpoints[0] as ReceiveChannelEndpoint).shouldBeClosed()).toBe(false); // CLOSING
+        expect(sizeOf(queue)).toBe(2); // the removal and the close of the healthy one
+    });
+
     // mutation: responseSetup offers to the receiver without the room check
     it('a response setup while the receiver queue is full waits for the next one and then adds the subscription once Regression', () => {
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
@@ -429,6 +557,10 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         expect(link.responseSetupState()).toBe(NetworkSubscriptionLink.ResponseSetupState.COMPLETE);
         expect(link.sessionId()).toBe(7);
         expect(sizeOf(queue)).toBe(1);
+        // the response reference is released: the session reference is the only one left
+        const endpoint = link.channelEndpoint() as ReceiveChannelEndpoint;
+        expect(responseReferences(endpoint).isEmpty()).toBe(true);
+        expect(endpoint.distinctSubscriptionCount()).toBe(1);
 
         // the setup that is asked for again while the queue is full is dropped, not thrown
         fill(queue);

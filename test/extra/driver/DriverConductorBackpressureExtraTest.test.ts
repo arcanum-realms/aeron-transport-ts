@@ -495,6 +495,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
     }
 
     // mutation: cleanupSubscriptionLink takes the session branch for a response subscription that awaits its setup
+    // (the `pending` rows fail then; the `error` rows are guards: a refused setup has no session id any more)
     it.each(['pending', 'error'] as const)(
         'closing a response subscription with a session-id whose setup is %s closes its endpoint Regression',
         (setup) => closedBeforeSetup(setup, 'command'),

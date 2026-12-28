@@ -1167,6 +1167,6 @@ The deviations of this port that touch these files (the full list is spec sectio
 | D134 | Withdrawn: #61 was not reproducible; `UdpChannel.parse` always resolves a multicast `localInterface` (`InterfaceSearchAddress.findInterface`). See spec D134. |
 | D135 | The fan-out benches have an `mds-merge` scenario. See spec D135. |
 | D136 | A registration id is a `number` in the code and a `bigint` in the log metadata; the one conversion on the data/log path is `BigInt(...)` in `DriverConductor.initLogMetadata`, once per log, off the message path. See spec D136. |
-| D138 | `DUE_NOW_OFFSET_NS` (`src/driver/Configuration.ts`, an addition) stands for the 1 of Java's `now - 1` "due now" deadlines in `PublicationImage` and `NetworkPublication`. See spec D138. |
+| D138 | `DUE_NOW_OFFSET_NS` (`src/agrona/jdk.ts`, an addition) stands for the 1 of Java's `now - 1` "due now" deadlines in `PublicationImage` and `NetworkPublication`. See spec D138. |
 
 A V8 detail that follows from D5: a number outside the 32-bit small integers (a long above 2^31, a double) is boxed in a heap number when it is passed to or returned from a call that is not inlined. `test/extra/agrona/HotPathAllocationTest.test.ts` asserts that the int-sized paths allocate nothing and that the long paths allocate no more than those heap numbers.

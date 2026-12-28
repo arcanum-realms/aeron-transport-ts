@@ -26,6 +26,7 @@ import type { UnsafeBuffer } from '../agrona/concurrent/UnsafeBuffer.js';
 import type { AtomicCounter } from '../agrona/concurrent/status/AtomicCounter.js';
 import type { Position } from '../agrona/concurrent/status/Position.js';
 import type { ReadablePosition } from '../agrona/concurrent/status/ReadablePosition.js';
+import { DUE_NOW_OFFSET_NS } from '../agrona/jdk.js';
 import { Aeron } from '../client/Aeron.js';
 import { CommonContext } from '../client/CommonContext.js';
 import { FrameDescriptor } from '../client/logbuffer/FrameDescriptor.js';

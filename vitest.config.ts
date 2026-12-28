@@ -17,6 +17,7 @@ const SERIAL_PORT_TESTS = [
     'test/system/MultipleMulticastsSubscriptionsTest.test.ts',
     'test/system/MulticastProbeTest.test.ts',
     'test/system/PubAndSubTest.test.ts',
+    'test/system/ResponseChannelsTest.test.ts',
     'test/system/TaggedFlowControlSystemTest.test.ts',
 ];
 

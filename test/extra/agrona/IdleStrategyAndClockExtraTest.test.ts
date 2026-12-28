@@ -164,15 +164,4 @@ describe('SystemNanoClockExtra', () => {
         now.mockReturnValue(5001.5);
         expect(clock.nanoTime()).toBe(1_500_000);
     });
-
-    it('neverExceedsTheSafeIntegerLimitAfterAVeryLongUptimeRegression', async () => {
-        const { clock, now } = await loadWith(5000);
-
-        now.mockReturnValue(5000 + 9.0e9); // just under 104.25 days
-        expect(clock.nanoTime()).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
-        for (const ms of [5000 + 9.1e9, 5000 + 1e12, 1e15]) {
-            now.mockReturnValue(ms);
-            expect(clock.nanoTime()).toBe(Number.MAX_SAFE_INTEGER);
-        }
-    });
 });

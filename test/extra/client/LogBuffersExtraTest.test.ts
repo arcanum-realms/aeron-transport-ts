@@ -3,7 +3,7 @@
 // the reference count and the linger deadline are plain fields, and a name that is not a log is an error.
 import { describe, expect, it } from 'vitest';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
-import { IllegalStateException, Long } from '../../../src/agrona/jdk.js';
+import { IllegalStateException, NEVER_NS } from '../../../src/agrona/jdk.js';
 import { LogBufferDescriptor } from '../../../src/client/logbuffer/LogBufferDescriptor.js';
 import { LogBuffers } from '../../../src/client/LogBuffers.js';
 import { MemoryLogBuffersFactory } from '../../../src/client/MemoryLogBuffersFactory.js';
@@ -102,7 +102,7 @@ describe('LogBuffers extra', () => {
         const factory = newFactory();
         const logBuffers = new LogBuffers(newLog(factory).fileName(), factory);
 
-        expect(logBuffers.lingerDeadlineNs()).toBe(Long.MAX_VALUE);
+        expect(logBuffers.lingerDeadlineNs()).toBe(NEVER_NS);
         expect(logBuffers.incRef()).toBe(1);
         expect(logBuffers.incRef()).toBe(2);
         expect(logBuffers.decRef()).toBe(1);

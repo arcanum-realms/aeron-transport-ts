@@ -233,9 +233,24 @@ export class LongHalves2LongHashMap {
      * @throws IllegalArgumentException if value is missingValue
      */
     public put(hi: number, lo: number, value: number): number {
-        hi |= 0;
-        lo |= 0;
-        value = Long.checkSafe(value) + 0;
+        return this.putValue(hi | 0, lo | 0, Long.checkSafe(value) + 0);
+    }
+
+    /**
+     * Addition (spec D5): {@link put} for a value that is a time in nanoseconds, which passes 2^53 - 1 after 104 days
+     * of `SystemNanoClock` and is held as the `double` it is. It must be an integer and not the missing value.
+     *
+     * @param hi     the upper 32 bits of the lookup key
+     * @param lo     the lower 32 bits of the lookup key
+     * @param timeNs new value, must not be the missing value
+     * @returns previous value if found otherwise the missing value
+     * @throws IllegalArgumentException if timeNs is missingValue
+     */
+    public putTime(hi: number, lo: number, timeNs: number): number {
+        return this.putValue(hi | 0, lo | 0, timeNs);
+    }
+
+    private putValue(hi: number, lo: number, value: number): number {
         const missingValue = this._missingValue;
         if (missingValue === value) {
             throw new IllegalArgumentException('cannot accept missingValue');

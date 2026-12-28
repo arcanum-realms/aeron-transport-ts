@@ -33,7 +33,7 @@ export class ReceiverLivenessTracker {
     }
 
     public onStatusMessage(receiverIdHigh: number, receiverIdLow: number, nowNs: number): void {
-        this.lastSmTimestampNsByReceiverIdMap.put(receiverIdHigh, receiverIdLow, nowNs);
+        this.lastSmTimestampNsByReceiverIdMap.putTime(receiverIdHigh, receiverIdLow, nowNs);
     }
 
     public onRemoteClose(receiverIdHigh: number, receiverIdLow: number): boolean {

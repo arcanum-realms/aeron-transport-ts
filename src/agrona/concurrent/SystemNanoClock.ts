@@ -26,8 +26,9 @@ const BASELINE_MS = performance.now();
  * A {@link NanoClock} that delegates to the system monotonic clock, as {@code System.nanoTime()} does. The value is
  * the nanoseconds since this module was loaded (spec 5.2, D5), from {@code performance.now()}, which allocates no
  * {@code bigint} as {@code process.hrtime.bigint()} does on every call. The origin of {@code System.nanoTime()} is
- * arbitrary, so the value starts near 0 and saturates at 2^53 - 1 (about 104 days after the load) instead of passing
- * the safe integer limit, where every `putLong` of it would throw (D5).
+ * arbitrary, so the value starts near 0. It has no cap: above 2^53 ns (about 104 days after the load) it is no longer
+ * a safe integer and loses nanoseconds (64 ns steps after ten years) but never order, so that timeouts keep ending
+ * (D5). A {@code putLong} of such a value throws; the transport stores none.
  */
 export class SystemNanoClock implements NanoClock {
     /**
@@ -36,7 +37,6 @@ export class SystemNanoClock implements NanoClock {
     public static readonly INSTANCE: SystemNanoClock = new SystemNanoClock();
 
     public nanoTime(): number {
-        const ns = Math.floor((performance.now() - BASELINE_MS) * 1_000_000);
-        return ns < Number.MAX_SAFE_INTEGER ? ns : Number.MAX_SAFE_INTEGER;
+        return Math.floor((performance.now() - BASELINE_MS) * 1_000_000);
     }
 }

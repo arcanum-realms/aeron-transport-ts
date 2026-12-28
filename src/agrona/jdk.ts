@@ -760,10 +760,13 @@ export function dataViewSetLongLE(view: DataView, offset: number, value: number)
  * integer.
  */
 export function dataViewSetLong(view: DataView, offset: number, value: number, littleEndian: boolean): void {
-    Long.checkSafe(value);
+    if (!Number.isSafeInteger(value)) {
+        Long.checkSafe(value);
+    }
 
-    const hi = Math.floor(value / TWO_POW_32);
+    // as in dataViewSetLongLE: the check is out of line and the division exact, so that this is small where it is inlined
     const lo = value >>> 0;
+    const hi = (value - lo) / 4294967296;
     if (littleEndian) {
         view.setUint32(offset, lo, true);
         view.setInt32(offset + 4, hi, true);

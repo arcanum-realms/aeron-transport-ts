@@ -152,17 +152,30 @@ describe('ConcurrentSupportExtra', () => {
             });
         });
 
-        // a number that is returned costs no heap object where the clock is inlined into its caller, as here
-        it('nanoTimeOfBothSystemClocksAllocatesNothingWhereInlinedRegression', async () => {
-            for (const clock of [SystemNanoClock.INSTANCE, SystemEpochNanoClock.INSTANCE]) {
-                await expectNoAllocation((n) => {
-                    let sum = 0;
-                    for (let i = 0; i < n; i++) {
-                        sum = (sum + (clock.nanoTime() % 2)) & 0xffff;
-                    }
-                    expect(sum).toBeGreaterThanOrEqual(0);
-                });
-            }
+        // a number that is returned costs no heap object where the clock is inlined into its caller, as here: a loop and a
+        // test per clock, so that the call of each loop sees one clock only
+        it('nanoTimeOfTheSystemEpochClockAllocatesNothingWhereInlinedRegression', async () => {
+            const clock = SystemEpochNanoClock.INSTANCE;
+
+            await expectNoAllocation((n) => {
+                let sum = 0;
+                for (let i = 0; i < n; i++) {
+                    sum = (sum + (clock.nanoTime() % 2)) & 0xffff;
+                }
+                expect(sum).toBeGreaterThanOrEqual(0);
+            });
+        });
+
+        it('nanoTimeOfTheSystemClockAllocatesNothingWhereInlinedRegression', async () => {
+            const clock = SystemNanoClock.INSTANCE;
+
+            await expectNoAllocation((n) => {
+                let sum = 0;
+                for (let i = 0; i < n; i++) {
+                    sum = (sum + (clock.nanoTime() % 2)) & 0xffff;
+                }
+                expect(sum).toBeGreaterThanOrEqual(0);
+            });
         });
     });
 

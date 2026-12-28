@@ -710,6 +710,37 @@ describe('AgentRunnerExtra', () => {
             runner.close();
         });
 
+        it('aClockThatJumpsBackwardsDuringATaskLeavesTheCycleLimitToEndIt', () => {
+            const runner = newBudgetRunner().taskBudgetNs(3_000);
+            agent.doWork.mockImplementation(() => {
+                clock.now += ++cycles === 1 ? -1_000_000_000 : 1_000;
+                return 1;
+            });
+            runner.run();
+
+            expect(runTask()[0]).toBe(AgentRunner.MAX_BATCHED_DUTY_CYCLES);
+            expect(scheduler.pendingImmediates()).toBe(1);
+            // the next task starts from the new time
+            expect(runTask()[0]).toBe(3);
+
+            runner.close();
+        });
+
+        it('aClockThatJumpsFarForwardsEndsTheTaskAfterThatCycle', () => {
+            const runner = newBudgetRunner();
+            agent.doWork.mockImplementation(() => {
+                clock.now += ++cycles === 3 ? 1_000_000_000_000 : 1_000;
+                return 1;
+            });
+            runner.run();
+
+            expect(runTask()[0]).toBe(3);
+            expect(scheduler.pendingImmediates()).toBe(1);
+            expect(scheduler.pendingTimers()).toBe(0);
+
+            runner.close();
+        });
+
         it('aBudgetSetWhileATaskRunsAppliesFromTheNextTask', () => {
             const runner = newBudgetRunner().taskBudgetNs(5_000);
             agent.doWork.mockImplementation(() => {

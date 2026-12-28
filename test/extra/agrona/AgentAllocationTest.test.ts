@@ -42,6 +42,12 @@ class SingleSlotScheduler implements AgentRunnerScheduler {
     }
 }
 
+/**
+ * Time stands still and no read allocates: the runner tests measure what the runner allocates, not the heap number that
+ * `performance.now()` returns on each read of the system clock (spec D114).
+ */
+const STOPPED_CLOCK: NanoClock = { nanoTime: () => 0 };
+
 describe('AgentAllocation', () => {
     it('theHarnessSeesAnAllocatingLoop', async () => {
         const sink: object[] = [];
@@ -118,7 +124,14 @@ describe('AgentAllocation', () => {
             roleName: () => 'cycle',
         };
         const scheduler = new SingleSlotScheduler();
-        const runner = new AgentRunner(new BackoffIdleStrategy(), mockErrorHandler(), null, busyAndIdle, scheduler);
+        const runner = new AgentRunner(
+            new BackoffIdleStrategy(),
+            mockErrorHandler(),
+            null,
+            busyAndIdle,
+            scheduler,
+            STOPPED_CLOCK,
+        );
         runner.run();
 
         await expectNoAllocation((n) => {
@@ -145,6 +158,10 @@ describe('AgentAllocation', () => {
         const runner = new AgentRunner(new NoOpIdleStrategy(), mockErrorHandler(), null, busy, scheduler, clock);
         runner.taskBudgetNs(4).run();
 
+        // one task is the four cycles of the budget, not the sixteen of the cycle limit: this is the budget path
+        scheduler.task!();
+        expect(work).toBe(4);
+
         await expectNoAllocation((n) => {
             for (let i = 0; i < n; i++) {
                 scheduler.task!();
@@ -164,7 +181,7 @@ describe('AgentAllocation', () => {
             onClose: () => {},
             roleName: () => 'noop',
         };
-        new AgentRunner(new NoOpIdleStrategy(), mockErrorHandler(), null, agent, scheduler).run();
+        new AgentRunner(new NoOpIdleStrategy(), mockErrorHandler(), null, agent, scheduler, STOPPED_CLOCK).run();
 
         await expectNoAllocation((n) => {
             for (let i = 0; i < n; i++) {

@@ -693,19 +693,19 @@ export class LogBufferDescriptor {
      * @param metadataBuffer containing the metadata.
      * @return the end of stream position (a volatile read, a release write).
      */
-    public static endOfStreamPosition(metadataBuffer: UnsafeBuffer): number;
+    public static endOfStreamPosition(metadataBuffer: UnsafeBuffer): number {
+        return metadataBuffer.getLongVolatile(LogBufferDescriptor.LOG_END_OF_STREAM_POSITION_OFFSET);
+    }
+
     /**
-     * Set the end of stream position (a volatile read, a release write).
+     * Set the end of stream position (a release write). Java's {@code endOfStreamPosition(metadataBuffer, value)}: a
+     * method of its own here, because one function with both 64-bit bodies is too large for V8 to inline, so that the
+     * position was a heap number on every call of either (spec D127).
      *
      * @param metadataBuffer containing the metadata.
      * @param value to be set.
      */
-    public static endOfStreamPosition(metadataBuffer: UnsafeBuffer, value: number): void;
-    public static endOfStreamPosition(metadataBuffer: UnsafeBuffer, value?: number): number | void {
-        if (undefined === value) {
-            return metadataBuffer.getLongVolatile(LogBufferDescriptor.LOG_END_OF_STREAM_POSITION_OFFSET);
-        }
-
+    public static endOfStreamPositionRelease(metadataBuffer: UnsafeBuffer, value: number): void {
         metadataBuffer.putLongRelease(LogBufferDescriptor.LOG_END_OF_STREAM_POSITION_OFFSET, value);
     }
 

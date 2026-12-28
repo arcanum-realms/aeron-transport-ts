@@ -2029,7 +2029,7 @@ export class DriverConductor implements Agent {
 
         // Acts like a release fence; so this should be the last statement to ensure that all above writes
         // are ordered before the eos-position.
-        LogBufferDescriptor.endOfStreamPosition(logMetaData, Number.MAX_SAFE_INTEGER);
+        LogBufferDescriptor.endOfStreamPositionRelease(logMetaData, Number.MAX_SAFE_INTEGER);
     }
 
     /** @internal */

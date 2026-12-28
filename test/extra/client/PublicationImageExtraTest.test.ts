@@ -643,7 +643,7 @@ describe('Image and Subscription extra', () => {
         rig.image.poll({ onFragment: () => {} }, 10);
         expect(rig.image.endOfStreamPosition()).toBe(Long.MAX_VALUE);
         expect(rig.image.isEndOfStream()).toBe(false);
-        LogBufferDescriptor.endOfStreamPosition(meta, 64);
+        LogBufferDescriptor.endOfStreamPositionRelease(meta, 64);
         LogBufferDescriptor.isPublicationRevoked(meta, true);
         LogBufferDescriptor.activeTransportCount(meta, 2);
         expect(rig.image.isEndOfStream()).toBe(true);
@@ -651,7 +651,7 @@ describe('Image and Subscription extra', () => {
         expect(rig.image.activeTransportCount()).toBe(2);
 
         rig.image.close();
-        LogBufferDescriptor.endOfStreamPosition(meta, 1 << 20);
+        LogBufferDescriptor.endOfStreamPositionRelease(meta, 1 << 20);
         LogBufferDescriptor.isPublicationRevoked(meta, false);
 
         expect(rig.image.isClosed()).toBe(true);

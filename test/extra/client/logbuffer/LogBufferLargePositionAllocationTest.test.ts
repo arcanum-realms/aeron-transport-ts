@@ -125,7 +125,7 @@ function exerciseEverything(): void {
                 sum[0] = sum[0]! + TermReader.read(term, 0, handler, 10, header, errorHandler);
                 header.buffer(term).offset(0);
                 sum[0] = sum[0]! + header.position();
-                LogBufferDescriptor.endOfStreamPosition(meta, termId * TERM_LENGTH + i);
+                LogBufferDescriptor.endOfStreamPositionRelease(meta, termId * TERM_LENGTH + i);
                 sum[0] = sum[0]! + LogBufferDescriptor.endOfStreamPosition(meta);
             }
         }
@@ -159,13 +159,12 @@ describe.each([
             expect(sum[0]).not.toBeNaN();
         });
 
-        // the getter (the image reads it on every poll) and the setter (the driver writes it once) are separate loops: the
-        // optional `value` of the Java overloads makes one function of both, and a loop that calls both asks V8 to
-        // inline the two bodies of a `long` operation into one function twice over (issue #19, spec 6)
+        // the getter (the image reads it on every poll) and the setter are functions and loops of their own: one function
+        // of both, as Java's overloads would be, is too large to inline (spec D127)
         it(title('endOfStreamPositionGet'), async () => {
             exerciseEverything();
             const meta = new UnsafeBuffer(backing.arrayBuffer(LogBufferDescriptor.LOG_META_DATA_LENGTH));
-            LogBufferDescriptor.endOfStreamPosition(meta, begin + 4096);
+            LogBufferDescriptor.endOfStreamPositionRelease(meta, begin + 4096);
             await expectNoAllocation((n) => {
                 let acc = 0;
                 for (let i = 0; i < n; i++) {
@@ -181,7 +180,7 @@ describe.each([
             const meta = new UnsafeBuffer(backing.arrayBuffer(LogBufferDescriptor.LOG_META_DATA_LENGTH));
             await expectNoAllocation((n) => {
                 for (let i = 0; i < n; i++) {
-                    LogBufferDescriptor.endOfStreamPosition(meta, begin + (i & 0xffff));
+                    LogBufferDescriptor.endOfStreamPositionRelease(meta, begin + (i & 0xffff));
                 }
                 sum[0] = begin;
             }, ITERATIONS);

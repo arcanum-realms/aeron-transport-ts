@@ -642,7 +642,7 @@ export class PublicationImage implements LossHandler, DriverManagedResource, Sub
                                 this.publicationImagesRevoked.increment();
                             }
 
-                            LogBufferDescriptor.endOfStreamPosition(this._rawLog.metaData(), eosPosition);
+                            LogBufferDescriptor.endOfStreamPositionRelease(this._rawLog.metaData(), eosPosition);
                             this._isEndOfStream = true;
                         }
                     }

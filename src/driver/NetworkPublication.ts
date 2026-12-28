@@ -73,7 +73,7 @@ const {
     activeTermCount,
     computePosition,
     computeTermIdFromPosition,
-    endOfStreamPosition,
+    endOfStreamPositionRelease,
     indexByPosition,
     indexByTermCount,
     TERM_TAIL_COUNTERS_OFFSET,
@@ -1099,7 +1099,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
                 if (LogBufferDescriptor.isPublicationRevoked(this.metaDataBuffer)) {
                     const revokedPos = this.producerPosition();
                     this.publisherLimit.setRelease(revokedPos);
-                    endOfStreamPosition(this.metaDataBuffer, revokedPos);
+                    endOfStreamPositionRelease(this.metaDataBuffer, revokedPos);
                     this.updateConnectedState(false);
                     this.isConnected = false;
 
@@ -1201,7 +1201,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
         if (0 === --this.refCount) {
             const producerPosition = this.producerPosition();
             this.publisherLimit.setRelease(producerPosition);
-            endOfStreamPosition(this.metaDataBuffer, producerPosition);
+            endOfStreamPositionRelease(this.metaDataBuffer, producerPosition);
 
             if (!LogBufferDescriptor.isPublicationRevoked(this.metaDataBuffer)) {
                 if (this.senderPosition.getVolatile() >= producerPosition) {

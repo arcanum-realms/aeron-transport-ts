@@ -245,6 +245,44 @@ describe('multicast transports on one port', () => {
         }
     });
 
+    // only ENOMEM is the macOS bug: any other error, and a second ENOMEM, is the join's own
+    it.each([
+        ['EADDRNOTAVAIL', 1],
+        ['ENOMEM', 'darwin' === process.platform ? 2 : 1],
+    ] as const)('aJoinThatKeepsFailingWith%sIsThrownAfter%iCallsRegression', (code, calls) => {
+        const join = vi.spyOn(dgram.Socket.prototype, 'addMembership');
+        try {
+            join.mockImplementation(() => {
+                throw Object.assign(new Error('addMembership ' + code), { code });
+            });
+            expect(() => open(IPV4, IPV4.groupA)).toThrow(code);
+            expect(join).toHaveBeenCalledTimes(calls);
+        } finally {
+            join.mockRestore();
+        }
+    });
+
+    it.each([
+        ['theTtlOfTheChannel', '|ttl=3', 0, [3]],
+        ['theTtlOfTheContextWithoutOneOfTheChannel', '', 5, [5]],
+        ['theTtlOfTheChannelBeforeTheOneOfTheContext', '|ttl=3', 5, [3]],
+        ['noTtlWhereNeitherSetsOne', '', 0, []],
+    ] as const)('theSendSocketGets %s Regression', (_name, param, contextTtl, expected) => {
+        context.socketMulticastTtl(contextTtl);
+        const ttl = vi.spyOn(dgram.Socket.prototype, 'setMulticastTTL');
+        try {
+            const udpChannel = UdpChannel.parse(
+                'aeron:udp?endpoint=' + IPV4.groupA + ':' + PORT + '|interface=127.0.0.1' + param,
+            );
+            const transport = new TestTransport(udpChannel, context);
+            transports.push(transport);
+            transport.openDatagramChannel(null);
+            expect(ttl.mock.calls.map((c) => c[0])).toEqual(expected);
+        } finally {
+            ttl.mockRestore();
+        }
+    });
+
     // Documented difference of D119: Java's wildcard-bound socket receives unicast to its port, a socket bound to the
     // group (Linux) does not.
     it.skipIf(!IS_LINUX)('aTransportBoundToItsGroupDoesNotReceiveUnicastToThePort Regression', async () => {

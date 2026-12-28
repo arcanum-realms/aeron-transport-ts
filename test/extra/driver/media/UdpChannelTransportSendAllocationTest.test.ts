@@ -28,12 +28,8 @@ const BATCH = 100;
 const LENGTH = 1408;
 const ROUNDS = 7;
 
-/**
- * A guard against a hang, not a measure: the test asserts bytes. Each test makes 980,000 real sends, and what one costs is
- * the kernel's: macOS takes about 4 us for a send on a connected socket and about 70 us for a `sendto` on one that is not
- * connected (the same outside node), where Linux takes a few us for both.
- */
-const TIMEOUT_MS = 600_000;
+/** A guard against a hang, not a measure: the test asserts bytes. Each test makes 980,000 real sends. */
+const TIMEOUT_MS = 120_000;
 
 /**
  * What the transport may allocate per send above the control. The heap profile is bimodal in exact steps of 40 bytes

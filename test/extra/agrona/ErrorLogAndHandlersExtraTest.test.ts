@@ -101,7 +101,8 @@ describe('ErrorLogAndHandlersExtra', () => {
         let log: DistinctErrorLog;
 
         beforeEach(() => {
-            buffer = new UnsafeBuffer(new ArrayBuffer(8 * 1024));
+            // room for the stack traces, whose length grows with the path of the checkout
+            buffer = new UnsafeBuffer(new ArrayBuffer(64 * 1024));
             clock = new CachedEpochClock();
             log = new DistinctErrorLog(buffer, clock);
         });

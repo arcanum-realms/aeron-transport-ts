@@ -30,6 +30,9 @@ const AVAILABLE_RANGE = 2 ** 22;
 const AVAILABLE_BIAS = 2 ** 21;
 const MAX_PADDING = 2 ** 30;
 
+/** What {@link TermScanner.scanForAvailability} packs; one per thread, as the module is. */
+const scratch = new Int32Array(2);
+
 /**
  * Scans a term buffer for an availability range of message fragments.
  * <p>
@@ -48,6 +51,28 @@ export class TermScanner {
      * can be negative which indicates that there was data to send.
      */
     public static scanForAvailability(termBuffer: UnsafeBuffer, offset: number, maxLength: number): number {
+        TermScanner.scanForAvailabilityInto(termBuffer, offset, maxLength, scratch);
+
+        return TermScanner.pack(scratch[1] as number, scratch[0] as number);
+    }
+
+    /**
+     * Port-only (spec D13): {@link scanForAvailability} with its two values in an array and no return value, for the
+     * sender. A packed outcome with a padding of 512 bytes or more is above 2^31, so that the returned {@code number} is a
+     * heap number of 16 bytes wherever V8 does not inline the method.
+     *
+     * @param termBuffer to be scanned for new message fragments.
+     * @param offset     at which the scan should begin.
+     * @param maxLength  in bytes of how much should be scanned.
+     * @param out        takes the available bytes at 0, negative as above, and the padding at 1 (-1 where available is
+     * negative).
+     */
+    public static scanForAvailabilityInto(
+        termBuffer: UnsafeBuffer,
+        offset: number,
+        maxLength: number,
+        out: Int32Array,
+    ): void {
         const limit = Math.min(maxLength, termBuffer.capacity() - offset);
         let available = 0;
         let padding = 0;
@@ -74,7 +99,8 @@ export class TermScanner {
             }
         } while (0 === padding && available < limit);
 
-        return TermScanner.pack(padding, available);
+        out[0] = available;
+        out[1] = available < 0 ? -1 : padding;
     }
 
     /**

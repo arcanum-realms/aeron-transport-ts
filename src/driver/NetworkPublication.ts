@@ -87,7 +87,7 @@ const {
     indexByTermCount,
     TERM_TAIL_COUNTERS_OFFSET,
 } = LogBufferDescriptor;
-const { available, padding, scanForAvailability } = TermScanner;
+const { scanForAvailabilityInto } = TermScanner;
 const TWO_POW_32 = 4294967296;
 const { BEGIN_AND_END_FLAGS, BEGIN_END_AND_EOS_FLAGS, BEGIN_END_EOS_AND_REVOKED_FLAGS } = DataHeaderFlyweight;
 const { END_OF_STREAM_FLAG } = StatusMessageFlyweight;
@@ -170,6 +170,8 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
     private readonly senderPositionHalves = new Int32Array(2);
     private readonly senderLimitHalves = new Int32Array(2);
     private readonly idleState = new Float64Array(IDLE_STATE_LENGTH);
+    /** The available bytes and the padding of the last scan. */
+    private readonly scanOutcome = new Int32Array(2);
     private readonly termBuffers: UnsafeBuffer[];
     private readonly errorHandler: ErrorHandler | null;
     private readonly publisherPos: Position;
@@ -636,8 +638,9 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
             do {
                 offset += bytesSent;
 
-                const scanOutcome = scanForAvailability(termBuffer, offset, Math.min(this._mtuLength, remainingBytes));
-                const availableBytes = available(scanOutcome);
+                const outcome = this.scanOutcome;
+                scanForAvailabilityInto(termBuffer, offset, Math.min(this._mtuLength, remainingBytes), outcome);
+                const availableBytes = outcome[0] as number;
                 if (availableBytes <= 0) {
                     break;
                 }
@@ -647,7 +650,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
                     break;
                 }
 
-                bytesSent = availableBytes + padding(scanOutcome);
+                bytesSent = availableBytes + (outcome[1] as number);
                 remainingBytes -= bytesSent;
                 totalBytesSent += bytesSent;
             } while (remainingBytes > 0);
@@ -946,14 +949,15 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
             const activeIndex = Image.termIndex(position[0] as number, position[1] as number, this.positionBitsToShift);
 
             const termBuffer = this.termBuffers[activeIndex] as UnsafeBuffer;
-            const scanOutcome = scanForAvailability(termBuffer, termOffset, scanLimit);
-            const availableBytes = available(scanOutcome);
+            const outcome = this.scanOutcome;
+            scanForAvailabilityInto(termBuffer, termOffset, scanLimit, outcome);
+            const availableBytes = outcome[0] as number;
             if (availableBytes > 0) {
                 if (availableBytes === this.doSend(termBuffer, termOffset, availableBytes)) {
                     this.timeOfLastDataOrHeartbeatNs = this.now[0] as number;
                     this.trackSenderLimits = true;
 
-                    bytesSent = availableBytes + padding(scanOutcome);
+                    bytesSent = availableBytes + (outcome[1] as number);
                     this.senderPosition.addRelease(bytesSent);
                 } else {
                     this.shortSends.increment();

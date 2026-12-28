@@ -278,12 +278,14 @@ describe.each([
             exerciseEverything();
             const term = filledTerm(backing, termId);
             const header = new Header(0, SHIFT);
+            // the scanner in the sender's form: the packed outcome of a scan that ends in a padding frame is above 2^31
+            const scan = new Int32Array(2);
             await expectNoAllocation((n) => {
                 for (let i = 0; i < n; i++) {
                     const outcome = TermReader.read(term, 0, handler, 10, header, errorHandler);
                     sum[0] = sum[0]! + TermReader.fragmentsRead(outcome) + TermReader.offset(outcome);
-                    const scan = TermScanner.scanForAvailability(term, 0, 1408 + (i & 1) * 4096);
-                    sum[0] = sum[0]! + TermScanner.available(scan) + TermScanner.padding(scan);
+                    TermScanner.scanForAvailabilityInto(term, 0, 1408 + (i & 1) * 4096, scan);
+                    sum[0] = sum[0]! + scan[0]! + scan[1]!;
                 }
             }, ITERATIONS);
             expect(sum[0]).not.toBeNaN();

@@ -1,7 +1,16 @@
 // Tests the port adds (issue #7): the package has one entry point, `src/index.ts`, listed in `package.json` `exports`,
 // and the built declarations carry no `@internal` member (`stripInternal` in tsconfig.build.json).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+    copyFileSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -89,6 +98,47 @@ describe('PublicEntryPointExtraTest', () => {
             }
         } finally {
             rmSync(out, { recursive: true, force: true });
+        }
+    }, 120_000);
+
+    // a user without skipLibCheck: the package installed as npm lays it out, and a consumer of its entry point
+    it('aConsumerTypeChecksTheBuiltDeclarationsWithoutSkipLibCheckRegression', () => {
+        const app = mkdtempSync(join(tmpdir(), 'aeron-ts-consumer-'));
+        const installed = join(app, 'node_modules/aeron-transport-ts');
+        const tsc = (...args: string[]): string => {
+            try {
+                return execFileSync(process.execPath, [join(ROOT, 'node_modules/typescript/bin/tsc'), ...args], {
+                    cwd: ROOT,
+                    stdio: 'pipe',
+                }).toString();
+            } catch (e) {
+                return String((e as { stdout: Buffer }).stdout);
+            }
+        };
+        try {
+            mkdirSync(installed, { recursive: true });
+            copyFileSync(join(ROOT, 'package.json'), join(installed, 'package.json'));
+            expect(tsc('-p', join(ROOT, 'tsconfig.build.json'), '--outDir', join(installed, 'dist'))).toBe('');
+            writeFileSync(join(app, 'package.json'), '{ "type": "module" }\n');
+            writeFileSync(
+                join(app, 'consumer.ts'),
+                "import { Aeron, MediaDriver, ThreadingMode } from 'aeron-transport-ts';\n" +
+                    'export const used = [Aeron.connect, MediaDriver, ThreadingMode.INVOKER];\n',
+            );
+            const compilerOptions = {
+                target: 'ES2022',
+                lib: ['ES2022'],
+                module: 'NodeNext',
+                strict: true,
+                skipLibCheck: false,
+                noEmit: true,
+                types: ['node'],
+                typeRoots: [join(ROOT, 'node_modules/@types')],
+            };
+            writeFileSync(join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: ['consumer.ts'] }));
+            expect(tsc('-p', join(app, 'tsconfig.json'))).toBe('');
+        } finally {
+            rmSync(app, { recursive: true, force: true });
         }
     }, 120_000);
 });

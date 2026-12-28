@@ -34,7 +34,7 @@ import type { UdpChannel } from './media/UdpChannel.js';
  * The overloads of Java that differ by the session id (`addSubscription` and `removeSubscription`) are one method with
  * an optional `sessionId`.
  *
- * @internal package-private in Java
+ * Package-private in Java. Public declarations name it, so it stays in them.
  */
 export class ReceiverProxy extends CommandProxy {
     private _receiver: Receiver | null = null;

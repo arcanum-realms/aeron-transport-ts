@@ -40,7 +40,7 @@ const { CACHE_LINE_LENGTH } = BitUtil;
  * A receive channel endpoint, one of its transports and the index of the transport in the channel: what the poller
  * registers (Java: the attachment of the selection key).
  *
- * @internal package-private in Java
+ * Package-private in Java. Public declarations name it, so it stays in them.
  */
 export class ChannelAndTransport {
     public readonly channelEndpoint: ReceiveChannelEndpoint;

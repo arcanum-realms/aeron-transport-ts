@@ -369,6 +369,18 @@ function getLong(name: string, def: number | null = null): number | null {
 }
 
 /**
+ * "Never" for a time or a deadline in nanoseconds: Java's `Long.MAX_VALUE` rounded to a `double`. A time of
+ * `SystemNanoClock` passes `Long.MAX_VALUE` of this port (2^53 - 1) after 104 days (spec D5); positions keep that one.
+ */
+export const NEVER_NS = 2 ** 63;
+
+/**
+ * Addition (spec D138): what is taken from `now` to make a deadline that is due at once, where Java takes 1. Above 2^53
+ * ns a `double` loses the 1; only the sign of the difference of the deadline and the time is read.
+ */
+export const DUE_NOW_OFFSET_NS = 1_000_000;
+
+/**
  * Stand-in for `java.lang.Long`. A Java `long` that is held in a `number` is exact to +/-(2^53 - 1) (spec 5.2), so
  * {@link Long.MAX_VALUE} and {@link Long.MIN_VALUE} are the largest and smallest values that can be held.
  */

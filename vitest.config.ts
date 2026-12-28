@@ -17,8 +17,13 @@ const SERIAL_PORT_TESTS = [
     'test/system/MultipleMulticastsSubscriptionsTest.test.ts',
     'test/system/MulticastProbeTest.test.ts',
     'test/system/PubAndSubTest.test.ts',
+    'test/system/ResponseChannelsTest.test.ts',
     'test/system/TaggedFlowControlSystemTest.test.ts',
 ];
+
+// The bench gate's end-to-end test times real benches: another test file beside it is noise in its numbers. It has a project
+// of its own that starts when the others are done (`groupOrder`).
+const BENCH_GATE_TESTS = ['test/extra/bench/GateEndToEndTest.test.ts'];
 
 const common = {
     // test/interop needs the Aeron C build: it has its own config and script (`npm run test:interop`)
@@ -35,7 +40,7 @@ export default defineConfig({
                     name: 'parallel',
                     include: ['test/**/*.test.ts'],
                     ...common,
-                    exclude: [...common.exclude, ...SERIAL_PORT_TESTS],
+                    exclude: [...common.exclude, ...SERIAL_PORT_TESTS, ...BENCH_GATE_TESTS],
                 },
             },
             {
@@ -45,6 +50,16 @@ export default defineConfig({
                     include: SERIAL_PORT_TESTS,
                     ...common,
                     fileParallelism: false,
+                },
+            },
+            {
+                extends: true,
+                test: {
+                    name: 'bench-gate',
+                    include: BENCH_GATE_TESTS,
+                    ...common,
+                    fileParallelism: false,
+                    sequence: { groupOrder: 10 },
                 },
             },
         ],

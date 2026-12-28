@@ -17,11 +17,14 @@
  */
 // Port of org/agrona/concurrent/AgentRunner.java @ Agrona 2.6.1
 import type { ErrorHandler } from '../ErrorHandler.js';
+import { IllegalArgumentException } from '../jdk.js';
 import { ClosedByInterruptException, InterruptedException, JavaError, requireNonNull, Thread } from '../jdkLang.js';
 import type { AutoCloseable } from '../jdkLang.js';
 import type { Agent } from './Agent.js';
 import { AgentTerminationException } from './AgentTerminationException.js';
 import type { IdleStrategy } from './IdleStrategy.js';
+import type { NanoClock } from './NanoClock.js';
+import { SystemNanoClock } from './SystemNanoClock.js';
 import type { AtomicCounter } from './status/AtomicCounter.js';
 
 /**
@@ -90,6 +93,11 @@ export class AgentRunner implements AutoCloseable {
      */
     public static readonly RETRY_CLOSE_TIMEOUT_MS = 5000;
 
+    /**
+     * Not in Java. The default of {@link AgentRunner.taskBudgetNs} (spec D114).
+     */
+    public static readonly DEFAULT_TASK_BUDGET_NS = 2_000_000;
+
     private _isRunning = true;
     private _isClosed = false;
 
@@ -98,6 +106,8 @@ export class AgentRunner implements AutoCloseable {
     private readonly idleStrategy: IdleStrategy;
     private readonly _agent: Agent;
     private readonly scheduler: AgentRunnerScheduler;
+    private readonly nanoClock: NanoClock;
+    private _taskBudgetNs: number = AgentRunner.DEFAULT_TASK_BUDGET_NS;
     private _thread: Thread | null = null;
 
     private runnerThread: Thread | null = null;
@@ -126,6 +136,7 @@ export class AgentRunner implements AutoCloseable {
      * @param errorCounter to be incremented each time an exception is encountered. This may be null.
      * @param agent        to be run in this thread.
      * @param scheduler    that runs the duty cycles; the Node event loop if omitted.
+     * @param nanoClock    that measures the time budget of a task; the system clock if omitted.
      */
     public constructor(
         idleStrategy: IdleStrategy,
@@ -133,6 +144,7 @@ export class AgentRunner implements AutoCloseable {
         errorCounter: AtomicCounter | null,
         agent: Agent,
         scheduler: AgentRunnerScheduler = NODE_SCHEDULER,
+        nanoClock: NanoClock = SystemNanoClock.INSTANCE,
     ) {
         requireNonNull(idleStrategy, 'idleStrategy');
         requireNonNull(errorHandler, 'errorHandler');
@@ -143,6 +155,7 @@ export class AgentRunner implements AutoCloseable {
         this.errorCounter = errorCounter;
         this._agent = agent;
         this.scheduler = scheduler;
+        this.nanoClock = nanoClock;
     }
 
     /**
@@ -184,6 +197,35 @@ export class AgentRunner implements AutoCloseable {
      */
     public thread(): Thread | null {
         return this._thread;
+    }
+
+    /**
+     * Not in Java. The time budget of one task of the runner in nanoseconds (spec D114).
+     *
+     * @return the budget in nanoseconds.
+     */
+    public taskBudgetNs(): number;
+    /**
+     * Not in Java. Set the time budget of one task of the runner: after a duty cycle, a task that has taken this long
+     * yields to the event loop. The first cycle of a task always runs and a cycle is never interrupted, so 0 is one
+     * cycle per task. It can be set while the runner is running and applies from the next task.
+     *
+     * @param budgetNs the budget in nanoseconds, 0 or more.
+     * @return this for a fluent API.
+     * @throws IllegalArgumentException if the budget is negative or not a number.
+     */
+    public taskBudgetNs(budgetNs: number): this;
+    public taskBudgetNs(budgetNs?: number): number | this {
+        if (undefined === budgetNs) {
+            return this._taskBudgetNs;
+        }
+
+        if (!(budgetNs >= 0)) {
+            throw new IllegalArgumentException('taskBudgetNs must be 0 or more: ' + budgetNs);
+        }
+
+        this._taskBudgetNs = budgetNs;
+        return this;
     }
 
     /**
@@ -326,15 +368,20 @@ export class AgentRunner implements AutoCloseable {
      * strategy asks for no pause, before it yields to the event loop with one {@code setImmediate} (spec D114). A call
      * of the task is as long as {@link AgentRunner.MAX_BATCHED_DUTY_CYCLES} duty cycles, so that the sockets still get
      * their turn after a bounded time, and a {@code setImmediate} (an {@code Immediate} object, 23 bytes a message in
-     * the end-to-end bench) is paid once for the batch.
+     * the end-to-end bench) is paid once for the batch. A task also ends when its time budget is used up (see
+     * {@link AgentRunner.taskBudgetNs}), as duty cycles that run application handlers can take long.
      */
     public static readonly MAX_BATCHED_DUTY_CYCLES = 16;
 
     /**
      * The task of the runner: the {@code while (isRunning)} of Java's {@code workLoop} for as many turns as the batch
-     * allows, then the next task is scheduled.
+     * and the time budget allow, then the next task is scheduled.
      */
     private dutyCycle(): void {
+        // read once: a budget set during this task applies from the next
+        const budgetNs = this._taskBudgetNs;
+        let startNs = 0;
+
         for (let batched = 1; ; batched++) {
             if (this._isClosed) {
                 return;
@@ -345,6 +392,11 @@ export class AgentRunner implements AutoCloseable {
                 return;
             }
 
+            // a budget of 0 is one cycle per task, with no time to measure
+            if (1 === batched && budgetNs > 0) {
+                startNs = this.nanoClock.nanoTime();
+            }
+
             this.runDutyCycle();
 
             if (!this._isRunning) {
@@ -352,7 +404,14 @@ export class AgentRunner implements AutoCloseable {
                 return;
             }
 
-            if (this.idleNs > 0 || this.workCount <= 0 || batched >= AgentRunner.MAX_BATCHED_DUTY_CYCLES) {
+            // the clock is last: it is read only when the task could continue
+            if (
+                this.idleNs > 0 ||
+                this.workCount <= 0 ||
+                batched >= AgentRunner.MAX_BATCHED_DUTY_CYCLES ||
+                0 === budgetNs ||
+                this.nanoClock.nanoTime() - startNs >= budgetNs
+            ) {
                 this.scheduleNext(this.idleNs);
                 return;
             }

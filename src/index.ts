@@ -43,6 +43,7 @@ export type { FragmentHandler } from './client/logbuffer/FragmentHandler.js';
 export { Header } from './client/logbuffer/Header.js';
 
 export { MediaDriver, MediaDriverContext } from './driver/MediaDriver.js';
+export { ThreadingMode } from './driver/ThreadingMode.js';
 
 export type { Agent } from './agrona/concurrent/Agent.js';
 export { AgentInvoker } from './agrona/concurrent/AgentInvoker.js';

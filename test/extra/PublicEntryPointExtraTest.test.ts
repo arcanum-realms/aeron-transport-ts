@@ -34,6 +34,7 @@ describe('PublicEntryPointExtraTest', () => {
             'AeronContext',
             'MediaDriver',
             'MediaDriverContext',
+            'ThreadingMode',
             'ConcurrentPublication',
             'ExclusivePublication',
             'Publication',

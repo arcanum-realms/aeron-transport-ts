@@ -18,7 +18,7 @@
 // Port of io/aeron/LogBuffers.java @ 1.53.3
 import { UnsafeBuffer } from '../agrona/concurrent/UnsafeBuffer.js';
 import { INSPECT_CUSTOM } from '../agrona/inspect.js';
-import { IllegalStateException, Long } from '../agrona/jdk.js';
+import { IllegalStateException, NEVER_NS } from '../agrona/jdk.js';
 import type { AutoCloseable } from '../agrona/jdkLang.js';
 import { LogBufferDescriptor } from './logbuffer/LogBufferDescriptor.js';
 
@@ -48,7 +48,7 @@ export interface LogLookup {
  * not take the memory from a client that still reads it, as the unlink of a mapped file does not.
  */
 export class LogBuffers implements AutoCloseable {
-    private _lingerDeadlineNs: number = Long.MAX_VALUE;
+    private _lingerDeadlineNs: number = NEVER_NS;
     private refCount = 0;
     private readonly _termLength: number = 0;
     private readonly termBuffers: UnsafeBuffer[] = [];

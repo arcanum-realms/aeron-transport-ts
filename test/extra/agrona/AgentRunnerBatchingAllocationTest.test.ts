@@ -14,6 +14,9 @@ import { mockErrorHandler } from '../../support/MockAgent.js';
 
 const CYCLES = 160_000;
 
+/** Time stands still, so that the time budget of a task never ends a batch before the cycle limit does. */
+const STOPPED_CLOCK = { nanoTime: (): number => 0 };
+
 /** Counts the calls of `setImmediate`, and runs the tasks from a queue that the test drains. */
 class CountingScheduler implements AgentRunnerScheduler {
     public immediates = 0;
@@ -93,7 +96,14 @@ describe('AgentRunnerBatchingAllocationTest', () => {
     it('Regression: a busy agent costs one setImmediate for each batch of duty cycles, not for each', () => {
         const scheduler = new CountingScheduler();
         const agent = new BusyAgent(CYCLES);
-        const runner = new AgentRunner(new NoOpIdleStrategy(), mockErrorHandler(), null, agent, scheduler);
+        const runner = new AgentRunner(
+            new NoOpIdleStrategy(),
+            mockErrorHandler(),
+            null,
+            agent,
+            scheduler,
+            STOPPED_CLOCK,
+        );
         agent.runner = runner;
         runner.run();
 
@@ -110,7 +120,14 @@ describe('AgentRunnerBatchingAllocationTest', () => {
     it('Regression: a close from inside a batch ends it at that duty cycle', () => {
         const scheduler = new CountingScheduler();
         const agent = new BusyAgent(AgentRunner.MAX_BATCHED_DUTY_CYCLES + 4);
-        const runner = new AgentRunner(new NoOpIdleStrategy(), mockErrorHandler(), null, agent, scheduler);
+        const runner = new AgentRunner(
+            new NoOpIdleStrategy(),
+            mockErrorHandler(),
+            null,
+            agent,
+            scheduler,
+            STOPPED_CLOCK,
+        );
         agent.runner = runner;
         runner.run();
 

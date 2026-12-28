@@ -16,15 +16,26 @@
  * Modified: ported to TypeScript for aeron-transport-ts.
  */
 // Port of org/agrona/concurrent/SystemNanoClock.java @ Agrona 2.6.1
-import { nanosHigh, nanosLow, readMonotonicNanos } from './MonotonicNanos.js';
 import type { NanoClock } from './NanoClock.js';
 
 const TWO_32 = 4294967296;
 
+/**
+ * The monotonic time as 64 bits and as its two int halves. `now[0] = process.hrtime.bigint()` is the one form of a
+ * nanosecond clock that V8 compiles without a heap object on every supported node: the BigInt is stored as a machine
+ * word. The result must be stored at once (kept, passed or returned it is allocated), and in the method that reads the
+ * halves: a helper in another module is one more call for V8 to inline (spec D17).
+ */
+const now = new BigInt64Array(1);
+const halves = new Int32Array(now.buffer);
+/** The index of the low half in the platform's order. */
+const LOW = 1 === new Uint8Array(new Uint16Array([1]).buffer)[0] ? 0 : 1;
+const HIGH = 1 - LOW;
+
 /** The monotonic clock when this module was loaded: the origin of the clock (D5). */
-readMonotonicNanos();
-const BASELINE_LOW = nanosLow();
-const BASELINE_HIGH = nanosHigh();
+now[0] = process.hrtime.bigint();
+const BASELINE_LOW = (halves[LOW] as number) >>> 0;
+const BASELINE_HIGH = halves[HIGH] as number;
 
 /**
  * A {@link NanoClock} that delegates to the system monotonic clock, as {@code System.nanoTime()} does. The value is
@@ -44,7 +55,7 @@ export class SystemNanoClock implements NanoClock {
     public static readonly INSTANCE: SystemNanoClock = new SystemNanoClock();
 
     public nanoTime(): number {
-        readMonotonicNanos();
-        return (nanosHigh() - BASELINE_HIGH) * TWO_32 + (nanosLow() - BASELINE_LOW);
+        now[0] = process.hrtime.bigint();
+        return ((halves[HIGH] as number) - BASELINE_HIGH) * TWO_32 + (((halves[LOW] as number) >>> 0) - BASELINE_LOW);
     }
 }

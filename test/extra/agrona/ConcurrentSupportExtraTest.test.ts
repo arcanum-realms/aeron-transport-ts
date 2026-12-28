@@ -142,14 +142,19 @@ describe('ConcurrentSupportExtra', () => {
             const clock = SystemEpochNanoClock.INSTANCE;
             const out = new Int32Array(2);
 
+            // the result leaves the loop through an array and is asserted outside: an `expect` in the measured function
+            // deoptimizes it on node 26
+            const kept = new Int32Array(1);
+
             await expectNoAllocation((n) => {
                 let sum = 0;
                 for (let i = 0; i < n; i++) {
                     clock.nanoTimeHalves(out);
                     sum = (sum + (out[0]! & 1)) & 0xffff;
                 }
-                expect(sum).toBeGreaterThanOrEqual(0);
+                kept[0] = sum;
             });
+            expect(kept[0]).toBeGreaterThanOrEqual(0);
         });
 
         // a number that is returned costs no heap object where the clock is inlined into its caller, as here: a loop and a
@@ -157,25 +162,35 @@ describe('ConcurrentSupportExtra', () => {
         it('nanoTimeOfTheSystemEpochClockAllocatesNothingWhereInlinedRegression', async () => {
             const clock = SystemEpochNanoClock.INSTANCE;
 
+            // the result leaves the loop through an array and is asserted outside: an `expect` in the measured function
+            // deoptimizes it on node 26
+            const kept = new Int32Array(1);
+
             await expectNoAllocation((n) => {
                 let sum = 0;
                 for (let i = 0; i < n; i++) {
                     sum = (sum + (clock.nanoTime() % 2)) & 0xffff;
                 }
-                expect(sum).toBeGreaterThanOrEqual(0);
+                kept[0] = sum;
             });
+            expect(kept[0]).toBeGreaterThanOrEqual(0);
         });
 
         it('nanoTimeOfTheSystemClockAllocatesNothingWhereInlinedRegression', async () => {
             const clock = SystemNanoClock.INSTANCE;
 
+            // the result leaves the loop through an array and is asserted outside: an `expect` in the measured function
+            // deoptimizes it on node 26
+            const kept = new Int32Array(1);
+
             await expectNoAllocation((n) => {
                 let sum = 0;
                 for (let i = 0; i < n; i++) {
                     sum = (sum + (clock.nanoTime() % 2)) & 0xffff;
                 }
-                expect(sum).toBeGreaterThanOrEqual(0);
+                kept[0] = sum;
             });
+            expect(kept[0]).toBeGreaterThanOrEqual(0);
         });
     });
 

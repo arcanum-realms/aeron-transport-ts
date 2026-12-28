@@ -18,9 +18,20 @@
 // Port of org/agrona/concurrent/SystemEpochNanoClock.java @ Agrona 2.6.1
 import { performance } from 'node:perf_hooks';
 import type { EpochNanoClock } from './EpochNanoClock.js';
-import { nanosHigh, nanosLow, readMonotonicNanos } from './MonotonicNanos.js';
 
 const TWO_32 = 4294967296;
+
+/**
+ * The monotonic time as 64 bits and as its two int halves. `now[0] = process.hrtime.bigint()` is the one form of a
+ * nanosecond clock that V8 compiles without a heap object on every supported node: the BigInt is stored as a machine
+ * word. The result must be stored at once (kept, passed or returned it is allocated), and in the method that reads the
+ * halves: a helper in another module is one more call for V8 to inline (spec D17).
+ */
+const now = new BigInt64Array(1);
+const halves = new Int32Array(now.buffer);
+/** The index of the low half in the platform's order. */
+const LOW = 1 === new Uint8Array(new Uint16Array([1]).buffer)[0] ? 0 : 1;
+const HIGH = 1 - LOW;
 
 /**
  * The epoch time at the monotonic time 0: the wall-clock origin of the process ({@code performance.timeOrigin}), read
@@ -62,15 +73,15 @@ export class SystemEpochNanoClock implements EpochNanoClock {
     public static readonly INSTANCE: SystemEpochNanoClock = new SystemEpochNanoClock();
 
     public nanoTime(): number {
-        readMonotonicNanos();
-        return (nanosHigh() + ORIGIN_HIGH) * TWO_32 + (nanosLow() + ORIGIN_LOW);
+        now[0] = process.hrtime.bigint();
+        return ((halves[HIGH] as number) + ORIGIN_HIGH) * TWO_32 + (((halves[LOW] as number) >>> 0) + ORIGIN_LOW);
     }
 
     /** Addition (spec D17): the exact nanoTime() as the two int halves of the Java long. */
     public nanoTimeHalves(out: Int32Array): void {
-        readMonotonicNanos();
-        const low = nanosLow() + ORIGIN_LOW;
+        now[0] = process.hrtime.bigint();
+        const low = ((halves[LOW] as number) >>> 0) + ORIGIN_LOW;
         out[0] = low | 0;
-        out[1] = (nanosHigh() + ORIGIN_HIGH + (low >= TWO_32 ? 1 : 0)) | 0;
+        out[1] = ((halves[HIGH] as number) + ORIGIN_HIGH + (low >= TWO_32 ? 1 : 0)) | 0;
     }
 }

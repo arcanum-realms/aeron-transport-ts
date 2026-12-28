@@ -29,11 +29,12 @@ function haveDriver(): boolean {
 
 /** The helpers exist and are not older than their sources. */
 function haveHelpers(): boolean {
-    const sources = ['interop_publisher.c', 'interop_subscriber.c', 'interop_common.h'].map((name) =>
-        join(ROOT, 'test', 'interop', 'c', name),
+    const helpers = ['interop_publisher', 'interop_subscriber', 'interop_response_server', 'interop_response_requester'];
+    const sources = [...helpers.map((name) => name + '.c'), 'interop_common.h', 'interop_response_common.h'].map(
+        (name) => join(ROOT, 'test', 'interop', 'c', name),
     );
     const newest = Math.max(...sources.map((source) => statSync(source).mtimeMs));
-    return ['interop_publisher', 'interop_subscriber'].every((name) => {
+    return helpers.every((name) => {
         const binary = join(HELPERS, name);
         return existsSync(binary) && statSync(binary).mtimeMs >= newest;
     });
@@ -329,6 +330,11 @@ export class InteropEnv {
                 {},
             ),
         );
+    }
+
+    /** A C helper of the response channels (`interop_response_server`, `interop_response_requester`). */
+    public startHelper(name: string, dir: string, args: readonly string[]): ChildHandle {
+        return this.track(new ChildHandle(name, join(HELPERS, name), ['-d', dir, ...args], {}));
     }
 
     /** Waits for the child to print its line `event`; fails when it exits without it. */

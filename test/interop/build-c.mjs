@@ -10,8 +10,8 @@
 //                  is a checkout, else .refs/aeron).
 //   CC             The C compiler (default: cc).
 //
-// Output: test/interop/c/.build/interop_publisher and interop_subscriber (untracked), linked to libaeron.so with an
-// rpath, so they run without LD_LIBRARY_PATH. Exit code 2 when the C build is missing (the interop suite skips then).
+// Output: test/interop/c/.build/interop_publisher, interop_subscriber, interop_response_server and
+// interop_response_requester (untracked), linked to libaeron.so with an rpath, so they run without LD_LIBRARY_PATH. Exit code 2 when the C build is missing (the interop suite skips then).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -34,9 +34,15 @@ if (!existsSync(join(build, 'binaries', 'aeronmd')) || !existsSync(join(lib, 'li
 }
 
 mkdirSync(outDir, { recursive: true });
-for (const name of ['interop_publisher', 'interop_subscriber']) {
+for (const name of [
+    'interop_publisher',
+    'interop_subscriber',
+    'interop_response_server',
+    'interop_response_requester',
+]) {
     const args = [
         '-std=gnu11',
+        '-pthread',
         '-O2',
         '-Wall',
         '-Wextra',

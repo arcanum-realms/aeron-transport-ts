@@ -155,7 +155,7 @@ start, 4 cores), ns per operation. `scan` is `LossDetector.scan` over a full 64 
 bench misses one frame in the middle). A cycle is `onNak` (delay 1 ns), `processTimeouts` (resend), `processTimeouts` (linger
 expired, the action is free again); "near 2^40" uses clock values from 2^40 and term id 2^24 (heap numbers, spec 5.3).
 `onTrackRebuild` of Cubic reports a loss on every 64th call. The benches import the whole client, so the scripts start
-node with `--experimental-transform-types` (the sources use parameter properties).
+node, which strips their types (the sources have erasable syntax only).
 
 | Bench                                                                | ns/op   | p50     | p99     | p99.9    |
 | -------------------------------------------------------------------- | ------- | ------- | ------- | -------- |

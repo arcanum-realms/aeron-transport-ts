@@ -127,7 +127,8 @@ export class ConcurrentPublication extends Publication {
                 return ADMIN_ACTION;
             }
 
-            const position = computePosition(termId, termOffset, this._positionBitsToShift, this._initialTermId);
+            // computePosition without the call: not inlined, it returns a heap number for this comparison alone
+            const position = termCount * this._termBufferLength + termOffset;
             if (position < limit) {
                 if (length <= this._maxPayloadLength) {
                     this.checkPositiveLength(length);
@@ -187,7 +188,8 @@ export class ConcurrentPublication extends Publication {
                 return ADMIN_ACTION;
             }
 
-            const position = computePosition(termId, termOffset, this._positionBitsToShift, this._initialTermId);
+            // computePosition without the call: not inlined, it returns a heap number for this comparison alone
+            const position = termCount * this._termBufferLength + termOffset;
 
             const length = Publication.validateAndComputeLength(lengthOne, lengthTwo);
             if (position < limit) {
@@ -251,7 +253,8 @@ export class ConcurrentPublication extends Publication {
                 return ADMIN_ACTION;
             }
 
-            const position = computePosition(termId, termOffset, this._positionBitsToShift, this._initialTermId);
+            // computePosition without the call: not inlined, it returns a heap number for this comparison alone
+            const position = termCount * this._termBufferLength + termOffset;
 
             if (position < limit) {
                 if (length <= this._maxPayloadLength) {
@@ -303,7 +306,8 @@ export class ConcurrentPublication extends Publication {
                 return ADMIN_ACTION;
             }
 
-            const position = computePosition(termId, termOffset, this._positionBitsToShift, this._initialTermId);
+            // computePosition without the call: not inlined, it returns a heap number for this comparison alone
+            const position = termCount * this._termBufferLength + termOffset;
 
             if (position < limit) {
                 newPosition = this.claim(termBuffer, tailCounterOffset, length, bufferClaim);

@@ -97,6 +97,24 @@ describe('NetworkPublicationAllocationTest', () => {
         expect(heartbeats() - before).toBeGreaterThan(ITERATIONS / 2);
     });
 
+    it('an idle cycle at a large position and time allocates nothing Regression', async () => {
+        const termCount = 2 ** 24;
+        rig = new SenderRig({ startTermCount: termCount });
+        rig.clock.update(2 ** 45);
+        rig.sender.onStart(); // as the runner does: else the first cycle lasts 2^45 ns, a maximum above 2^31
+        rig.sender.doWork();
+        rig.sendStatusMessageAt((rig.initialTermId + termCount) | 0, 0, 32768);
+        sink = new SinkSocket();
+        rig.endpoint.sendDatagramChannel = sink as unknown as Socket;
+        const sender = rig.sender;
+
+        await expectNoAllocation((n) => {
+            for (let i = 0; i < n; i++) {
+                sender.doWork();
+            }
+        }, ITERATIONS);
+    });
+
     it('a retransmit allocates nothing', async () => {
         const end = newRig();
         void end;

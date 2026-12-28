@@ -70,7 +70,7 @@ The experimental `src` changes (with temporary env switches and trace hooks) are
 
 ## Reproducing
 
-Runner: `node --expose-gc --experimental-transform-types --import ./test/support/workerRegister.mjs --no-warnings <file.ts>`
+Runner: `node --expose-gc --import ./test/support/workerRegister.mjs --no-warnings <file.ts>`
 
 | Script | What it measures |
 |---|---|

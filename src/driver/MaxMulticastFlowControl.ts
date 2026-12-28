@@ -22,6 +22,7 @@ import { type ErrorFlyweight } from '../client/protocol/ErrorFlyweight.js';
 import { type SetupFlyweight } from '../client/protocol/SetupFlyweight.js';
 import { type StatusMessageFlyweight } from '../client/protocol/StatusMessageFlyweight.js';
 import { FlowControl } from './FlowControl.js';
+import type { IdleStateFlowControl } from './IdleStateFlowControl.js';
 import { type InetSocketAddress } from './jdkNet.js';
 import { type UdpChannel } from './media/UdpChannel.js';
 import type { MediaDriver } from './MediaDriver.js';
@@ -33,7 +34,7 @@ const { computePosition } = LogBufferDescriptor;
  * <p>
  * Max of right edges. No tracking of receivers.
  */
-export class MaxMulticastFlowControl implements FlowControl {
+export class MaxMulticastFlowControl implements IdleStateFlowControl {
     /**
      * URI param value to identify this {@link FlowControl} strategy.
      */
@@ -122,6 +123,9 @@ export class MaxMulticastFlowControl implements FlowControl {
     public onIdle(_timeNs: number, senderLimit: number, _senderPosition: number, _isEos: boolean): number {
         return senderLimit;
     }
+
+    /** Port-only: {@link onIdle} over the state array. The limit stays as it is. */
+    public onIdleState(_state: Float64Array, _isEos: boolean): void {}
 
     /**
      * {@inheritDoc}

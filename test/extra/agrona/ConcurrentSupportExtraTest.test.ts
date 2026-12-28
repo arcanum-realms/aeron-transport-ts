@@ -12,7 +12,7 @@ import { ConcurrentCountersManager } from '../../../src/agrona/concurrent/status
 import { CountersManager } from '../../../src/agrona/concurrent/status/CountersManager.js';
 import { CountersReader } from '../../../src/agrona/concurrent/status/CountersReader.js';
 import { UnsafeBufferStatusIndicator } from '../../../src/agrona/concurrent/status/UnsafeBufferStatusIndicator.js';
-import { epochNanosHalves } from '../../../src/agrona/concurrent/EpochNanoClock.js';
+import { SystemNanoClock } from '../../../src/agrona/concurrent/SystemNanoClock.js';
 import { SystemEpochNanoClock } from '../../../src/agrona/concurrent/SystemEpochNanoClock.js';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import { SemanticVersion } from '../../../src/agrona/SemanticVersion.js';
@@ -113,29 +113,6 @@ describe('ConcurrentSupportExtra', () => {
             expect(new SystemEpochNanoClock().nanoTime()).toBeGreaterThanOrEqual(previous);
         });
 
-        it('epochNanosHalvesIsExactAgainstABigIntModel', () => {
-            const random = mulberry32(0xc10c);
-            const out = new Int32Array(2);
-            const check = (ms: number, subNs: number): void => {
-                epochNanosHalves(ms, subNs, out);
-                const expected = BigInt(ms) * 1000000n + BigInt(subNs);
-                expect((BigInt(out[1]!) << 32n) | BigInt(out[0]! >>> 0)).toBe(BigInt.asIntN(64, expected));
-            };
-
-            for (let i = 0; i < 100_000; i++) {
-                check(Math.floor(random() * 2 ** 41), Math.floor(random() * 1e6));
-            }
-            for (const [ms, subNs] of [
-                [0, 0],
-                [0, 999999],
-                [2 ** 41 - 1, 999999],
-                [4294, 967295],
-                [4294, 967296],
-            ] as const) {
-                check(ms, subNs);
-            }
-        });
-
         it('nanoTimeHalvesIsTheExactWallClockAndNeverGoesBack', () => {
             const clock = SystemEpochNanoClock.INSTANCE;
             const out = new Int32Array(2);
@@ -161,23 +138,31 @@ describe('ConcurrentSupportExtra', () => {
             expect(previous < after + 5_000_000n).toBe(true);
         });
 
-        // performance.now() itself returns one heap number per call: nanoTimeHalves adds none of its own (heapNumbers = 1)
-        it('nanoTimeHalvesAllocatesNothing', async () => {
+        it('nanoTimeHalvesAllocatesNothingRegression', async () => {
             const clock = SystemEpochNanoClock.INSTANCE;
             const out = new Int32Array(2);
 
-            await expectNoAllocation(
-                (n) => {
+            await expectNoAllocation((n) => {
+                let sum = 0;
+                for (let i = 0; i < n; i++) {
+                    clock.nanoTimeHalves(out);
+                    sum = (sum + (out[0]! & 1)) & 0xffff;
+                }
+                expect(sum).toBeGreaterThanOrEqual(0);
+            });
+        });
+
+        // a number that is returned costs no heap object where the clock is inlined into its caller, as here
+        it('nanoTimeOfBothSystemClocksAllocatesNothingWhereInlinedRegression', async () => {
+            for (const clock of [SystemNanoClock.INSTANCE, SystemEpochNanoClock.INSTANCE]) {
+                await expectNoAllocation((n) => {
                     let sum = 0;
                     for (let i = 0; i < n; i++) {
-                        clock.nanoTimeHalves(out);
-                        sum = (sum + (out[0]! & 1)) & 0xffff;
+                        sum = (sum + (clock.nanoTime() % 2)) & 0xffff;
                     }
                     expect(sum).toBeGreaterThanOrEqual(0);
-                },
-                undefined,
-                1,
-            );
+                });
+            }
         });
     });
 

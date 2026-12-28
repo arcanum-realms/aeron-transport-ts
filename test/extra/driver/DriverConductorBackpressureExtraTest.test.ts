@@ -31,6 +31,7 @@ const PORT_30330 = freeUdpPort();
 const PORT_30400 = freeUdpPort();
 const PORT_30440 = freeUdpPort();
 const PORT_30500 = freeUdpPort();
+const PORT_30501 = freeUdpPort();
 const PORT_30600 = freeUdpPort();
 const PORT_30601 = freeUdpPort();
 
@@ -471,7 +472,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
             expect(errors.length).toBe(1); // the session-id mismatch, which this setup is for
             errors.length = 0;
         }
-        const image = activeImage(30501, 5201);
+        const image = activeImage(PORT_30501, 5201);
         drain(queue);
         const proxy = (conductor as unknown as { receiverProxy: object }).receiverProxy as {
             closeReceiveChannelEndpoint(e: ReceiveChannelEndpoint): void;

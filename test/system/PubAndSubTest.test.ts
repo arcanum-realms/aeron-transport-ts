@@ -44,6 +44,7 @@ import { freeUdpPort } from '../support/Udp.js';
 
 /** Ports of this file's own, where the Java test has the fixed port in the name. */
 const PORT_9999 = freeUdpPort();
+const PORT_20802 = freeUdpPort();
 const PORT_10000 = freeUdpPort();
 const PORT_24325 = freeUdpPort();
 const PORT_24326 = freeUdpPort();
@@ -1006,7 +1007,7 @@ describe('PubAndSubTest', () => {
     it.for(ThreadingMode.values())('shouldSharePublicationImagesBetweenSubscriptions %s', async (threadingMode) => {
         // `INVOKER` is the one mode the driver of this port has (spec D3); the other modes launch it as `INVOKER` too
         begin('shouldSharePublicationImagesBetweenSubscriptions');
-        await testImageSharing(threadingMode, 'aeron:udp?term-length=64k|endpoint=localhost:20802', 12345);
+        await testImageSharing(threadingMode, `aeron:udp?term-length=64k|endpoint=localhost:${PORT_20802}`, 12345);
         expect(unexpectedErrors()).toEqual([]);
     });
 

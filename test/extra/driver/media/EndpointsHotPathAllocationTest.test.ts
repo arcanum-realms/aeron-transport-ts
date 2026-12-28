@@ -53,10 +53,12 @@ import { SendChannelEndpoint } from '../../../../src/driver/media/SendChannelEnd
 import { UdpChannel } from '../../../../src/driver/media/UdpChannel.js';
 import { newPlainConductorProxy } from '../../../support/ConductorProxyFake.js';
 import { expectNoAllocation } from '../../../support/Allocation.js';
+import { freeUdpPort } from '../../../support/Udp.js';
 
 const { LITTLE_ENDIAN } = ByteOrder;
 const LOOPBACK = '127.0.0.1';
 const ITERATIONS = 500_000;
+const CONTROL_PORT = freeUdpPort();
 
 /** A dispatcher that counts what it is given. */
 class CountingDispatcher {
@@ -425,12 +427,12 @@ describe('the send path allocates nothing per datagram', () => {
                 100 + i,
             );
         }
-        const dynamic = newSend('aeron:udp?control=127.0.0.1:50000|control-mode=dynamic');
+        const dynamic = newSend(`aeron:udp?control=127.0.0.1:${CONTROL_PORT}|control-mode=dynamic`);
         dynamic.allocateDestinationsCounterForMdc(
             new UnsafeBuffer(new Uint8Array(1024)),
             countersManager(),
             2,
-            'aeron:udp?control=127.0.0.1:50000|control-mode=dynamic',
+            `aeron:udp?control=127.0.0.1:${CONTROL_PORT}|control-mode=dynamic`,
         );
         const sm = new StatusMessageFlyweight(new UnsafeBuffer(new Uint8Array(StatusMessageFlyweight.HEADER_LENGTH)));
         sm.version(HeaderFlyweight.CURRENT_VERSION)

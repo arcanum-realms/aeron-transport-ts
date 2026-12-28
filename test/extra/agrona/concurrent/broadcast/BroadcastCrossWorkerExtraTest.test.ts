@@ -22,8 +22,12 @@ import {
 } from './BroadcastLayout.js';
 
 const SCRIPT = new URL('./Broadcast.worker.ts', import.meta.url);
-const TIMEOUT_MS = 25_000;
-const TEST_TIMEOUT_MS = 30_000;
+/**
+ * Guards against a hang, not measures: a run takes a second or two, and the four workers can wait long for a core of a
+ * loaded host.
+ */
+const TIMEOUT_MS = 150_000;
+const TEST_TIMEOUT_MS = 160_000;
 const SEED = 0x5eed4321;
 const MESSAGES = 200_000;
 

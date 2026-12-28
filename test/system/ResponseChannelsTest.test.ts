@@ -114,10 +114,13 @@ describe('ResponseChannelsTest', () => {
     /** A loop of Java that runs for a time and asserts on every turn. */
     function forAWhile(ms: number, everyTurn: () => void): Promise<void> {
         const deadline = performance.now() + ms;
-        return until(() => {
-            everyTurn();
-            return performance.now() > deadline;
-        }, 'the end of the ' + ms + ' ms window');
+        return until(
+            () => {
+                everyTurn();
+                return performance.now() > deadline;
+            },
+            'the end of the ' + ms + ' ms window',
+        );
     }
 
     /** `add`, repeated while its channel is closing after the close that came just before. */
@@ -175,8 +178,7 @@ describe('ResponseChannelsTest', () => {
         const agents = [responseServer, responseClientA, responseClientB];
 
         await runUntil(
-            () =>
-                responseServer.sessionCount() >= 2 && responseClientA.isConnected() && responseClientB.isConnected(),
+            () => responseServer.sessionCount() >= 2 && responseClientA.isConnected() && responseClientB.isConnected(),
             'two sessions and connected clients',
             ...agents,
         );
@@ -192,28 +194,32 @@ describe('ResponseChannelsTest', () => {
     it.each([
         'aeron:udp?control-mode=response|control=localhost:10002',
         'aeron:udp?control-mode=response|control=localhost:10002|session-id=71',
-    ])('shouldConnectResponsePublicationUsingImage %s', async (responseChannel) => {
-        launch('shouldConnectResponsePublicationUsingImage');
-        const server = connect(driver2);
-        const client = connect(driver1);
-        const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
-        const subRsp = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
-        const pubReq = client.addPublication(
-            'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRsp.registrationId(),
-            REQUEST_STREAM_ID,
-        )!;
+    ])(
+        'shouldConnectResponsePublicationUsingImage %s',
+        async (responseChannel) => {
+            launch('shouldConnectResponsePublicationUsingImage');
+            const server = connect(driver2);
+            const client = connect(driver1);
+            const subReq = server.addSubscription('aeron:udp?endpoint=localhost:10001', REQUEST_STREAM_ID)!;
+            const subRsp = client.addSubscription(responseChannel, RESPONSE_STREAM_ID)!;
+            const pubReq = client.addPublication(
+                'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRsp.registrationId(),
+                REQUEST_STREAM_ID,
+            )!;
 
-        await tests.awaitConnected(subReq);
-        await tests.awaitConnected(pubReq);
+            await tests.awaitConnected(subReq);
+            await tests.awaitConnected(pubReq);
 
-        const image = subReq.imageAtIndex(0);
-        const url = responseChannel + '|response-correlation-id=' + image.correlationId();
+            const image = subReq.imageAtIndex(0);
+            const url = responseChannel + '|response-correlation-id=' + image.correlationId();
 
-        const pubRsp = server.addPublication(url, RESPONSE_STREAM_ID)!;
-        await tests.awaitConnected(subRsp);
-        await tests.awaitConnected(pubRsp);
-        expectNoErrorsBut();
-    }, 15_000);
+            const pubRsp = server.addPublication(url, RESPONSE_STREAM_ID)!;
+            await tests.awaitConnected(subRsp);
+            await tests.awaitConnected(pubRsp);
+            expectNoErrorsBut();
+        },
+        15_000,
+    );
 
     // IPC is not ported (spec D54)
     it.skip('shouldConnectResponsePublicationUsingImageAndIpc', () => {});
@@ -250,19 +256,18 @@ describe('ResponseChannelsTest', () => {
 
         await until(() => !subReq.isConnected(), 'request subscription to disconnect');
 
-        const pubReqB = await addWhenFree(
-            () =>
-                client.addPublication(
-                    'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRspB.registrationId(),
-                    REQUEST_STREAM_ID,
-                )!,
+        const pubReqB = await addWhenFree(() =>
+            client.addPublication(
+                'aeron:udp?endpoint=localhost:10001|response-correlation-id=' + subRspB.registrationId(),
+                REQUEST_STREAM_ID,
+            )!,
         );
         await tests.awaitConnected(subReq);
         await tests.awaitConnected(pubReqB);
 
         const imageB = subReq.imageAtIndex(0);
-        const pubRspB = await addWhenFree(
-            () => client.addPublication(urlPrefix + imageB.correlationId(), responseStreamIdB)!,
+        const pubRspB = await addWhenFree(() =>
+            client.addPublication(urlPrefix + imageB.correlationId(), responseStreamIdB)!,
         );
         await tests.awaitConnected(subRspB);
         await tests.awaitConnected(pubRspB);
@@ -417,9 +422,7 @@ describe('ResponseChannelsTest', () => {
         const url = 'aeron:udp?control-mode=response|control=localhost:10002';
 
         expect(() => client.addPublication(url, 10002)).toThrow();
-        expectNoErrorsBut((s) =>
-            s.includes('control-mode=response was specified, but no response-correlation-id set'),
-        );
+        expectNoErrorsBut((s) => s.includes('control-mode=response was specified, but no response-correlation-id set'));
     }, 10_000);
 
     it('shouldBeAbleToProcessMultipleTermsWithMultipleResponseChannels', async () => {
@@ -473,8 +476,7 @@ describe('ResponseChannelsTest', () => {
         const agents = [responseServer, responseClientA, responseClientB];
 
         await runUntil(
-            () =>
-                responseServer.sessionCount() >= 2 && responseClientA.isConnected() && responseClientB.isConnected(),
+            () => responseServer.sessionCount() >= 2 && responseClientA.isConnected() && responseClientB.isConnected(),
             'two sessions and connected clients',
             ...agents,
         );
@@ -486,14 +488,12 @@ describe('ResponseChannelsTest', () => {
         const positionOf = (client: ResponseClient): number => client.subscription().imageAtIndex(0).position();
 
         await until(() => {
-            if (
-                !(
-                    pubA.position() < stopPosition ||
-                    positionOf(responseClientA) < subAStopPosition ||
-                    pubB.position() < stopPosition ||
-                    positionOf(responseClientB) < subBStopPosition
-                )
-            ) {
+            if (!(
+                pubA.position() < stopPosition ||
+                positionOf(responseClientA) < subAStopPosition ||
+                pubB.position() < stopPosition ||
+                positionOf(responseClientB) < subBStopPosition
+            )) {
                 return true;
             }
 
@@ -609,8 +609,6 @@ describe('ResponseChannelsTest', () => {
         async (usePrototype) => {
             launch('newSendChannelWithoutPrototype');
             const responsesA: string[] = [];
-            let firstSendChannelLabel: string | null = null;
-            let secondSendChannelLabel: string | null = null;
 
             const server = connect(driver1);
             const clientA = connect(driver1);
@@ -663,7 +661,7 @@ describe('ResponseChannelsTest', () => {
             await runUntil(() => responsesA.length > 0, 'responses', responseServer, responseClientA);
 
             run(responseClientA);
-            firstSendChannelLabel = sendChannelLabel();
+            const firstSendChannelLabel = sendChannelLabel();
             responseClientA.close();
 
             await until(() => {
@@ -691,7 +689,7 @@ describe('ResponseChannelsTest', () => {
                 responseServer,
                 responseClientB,
             );
-            secondSendChannelLabel = sendChannelLabel();
+            const secondSendChannelLabel = sendChannelLabel();
             responseClientB.close();
 
             expect(firstSendChannelLabel).not.toBeNull();

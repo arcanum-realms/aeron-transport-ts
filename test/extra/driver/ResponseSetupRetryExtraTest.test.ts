@@ -15,15 +15,17 @@ describe('a response setup that is dropped', () => {
 
         const original = DriverConductor.prototype.responseSetup;
         let received = 0;
-        const spy = vi
-            .spyOn(DriverConductor.prototype, 'responseSetup')
-            .mockImplementation(function (this: DriverConductor, correlationId: number, sessionId: number): void {
-                if (0 === received++) {
-                    // the receiver queue has no slot for this one frame
-                    vi.spyOn(this, 'receiverQueueHasRoom').mockReturnValueOnce(false);
-                }
-                original.call(this, correlationId, sessionId);
-            });
+        const spy = vi.spyOn(DriverConductor.prototype, 'responseSetup').mockImplementation(function (
+            this: DriverConductor,
+            correlationId: number,
+            sessionId: number,
+        ): void {
+            if (0 === received++) {
+                // the receiver queue has no slot for this one frame
+                vi.spyOn(this, 'receiverQueueHasRoom').mockReturnValueOnce(false);
+            }
+            original.call(this, correlationId, sessionId);
+        });
 
         try {
             const requests = server.addSubscription(request, 10000)!;
@@ -36,7 +38,10 @@ describe('a response setup that is dropped', () => {
             await tests.awaitConnected(publication);
 
             const image = requests.imageAtIndex(0);
-            const answers = server.addPublication(response + '|response-correlation-id=' + image.correlationId(), 10001)!;
+            const answers = server.addPublication(
+                response + '|response-correlation-id=' + image.correlationId(),
+                10001,
+            )!;
             await tests.awaitConnected(responses);
             await tests.awaitConnected(answers);
 

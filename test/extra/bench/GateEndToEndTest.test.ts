@@ -22,6 +22,10 @@
 //   - "noise is never a verdict: rerun with 15 pairs" (bench/README.md): a first run that does not give the expected
 //     verdict is rerun once with 15 pairs, and the rerun is the one that counts. A gate that fails the same commit
 //     at 15 pairs, or passes the delayed one, is broken.
+//   - the rerun of the same commit measures the host first (the A/A calibration, as `npm run bench:gate` does by default):
+//     on a host with pairs of the same code between 0.5 and 1.6, a median past 1.05 says nothing about the gate. FAIL is
+//     still a failure; the one other verdict allowed is NO_VERDICT with the measured spread.
+//   - the file runs alone, after the other test files (vitest.config.ts, project `bench-gate`).
 //
 // Runtime: about 30 s each when the host is idle, a minute or more under the load of the whole suite.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -31,7 +35,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseSpec } from '../../../bench/lib/inject.js';
-import { EXIT_FAIL, EXIT_PASS } from '../../../bench/lib/verdict.js';
+import { EXIT_FAIL, EXIT_NO_VERDICT, EXIT_PASS } from '../../../bench/lib/verdict.js';
 
 const REPO = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 const BENCH_FILE = 'termreader';
@@ -126,10 +130,16 @@ describe('GateEndToEnd', () => {
     it(
         'theSameCommitAsBaseAndCandidatePassesTheGate',
         () => {
-            const run = verdictOf(11, EXIT_PASS);
-            expect(run.status, run.output).toBe(EXIT_PASS);
-            expect(run.output).toContain('bench gate: PASS');
+            const first = gate(11);
+            const run = first.status === EXIT_PASS ? first : gate(15, undefined, true);
             expect(run.output).not.toContain('--inject');
+            if (EXIT_NO_VERDICT === run.status) {
+                expect(run.output).toMatch(/A\/A median ratio \d+\.\d{3}, spread \d+\.\d{3}/);
+                expect(run.output).toContain('bench gate: NO_VERDICT');
+            } else {
+                expect(run.status, run.output).toBe(EXIT_PASS);
+                expect(run.output).toContain('bench gate: PASS');
+            }
         },
         TIMEOUT_MS,
     );

@@ -310,13 +310,13 @@ export abstract class UdpChannelTransport implements AutoCloseable {
                 this.connectChecked(this.sendDatagramChannel, this.connectAddress);
             }
 
-            raiseSndbufToLargestDatagram(
-                this.sendDatagramChannel,
-                StandardProtocolFamily.INET6 === this._udpChannel.protocolFamily(),
-            );
-
             if (0 !== this.socketSndbufLength()) {
                 this.sendDatagramChannel.setSendBufferSize(this.socketSndbufLength());
+            } else {
+                raiseSndbufToLargestDatagram(
+                    this.sendDatagramChannel,
+                    StandardProtocolFamily.INET6 === this._udpChannel.protocolFamily(),
+                );
             }
 
             if (0 !== this.socketRcvbufLength()) {

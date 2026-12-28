@@ -408,8 +408,7 @@ describe('send slot (D2, spec 4.2)', () => {
         expect(receiver.received[0]!.message.length).toBe(65504);
     });
 
-    // The JDK raises a small SO_SNDBUF when it makes the channel (Net.c, macOS), before the option of the channel is set
-    // (spec D140): an SO_SNDBUF of the channel is kept as it is.
+    // The JDK raises a small SO_SNDBUF when it makes the channel (Net.c, macOS; spec D140). An SO_SNDBUF of the channel is kept as it is.
     it('the send buffer holds the largest datagram by default, and the length of the channel is kept Regression', () => {
         expect((newOpenTransport().sendDatagramChannel as Socket).getSendBufferSize()).toBeGreaterThanOrEqual(65507);
         expect(context.osDefaultSocketSndbufLength()).toBeGreaterThanOrEqual(65507);

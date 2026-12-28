@@ -134,13 +134,27 @@ describe('TermReadersHotPathAllocationTest', () => {
         }, ITERATIONS);
     });
 
-    it('TermScanner.scanForAvailability and its accessors allocate nothing', async () => {
+    // a scan that ends in a padding frame packs above 2^31: the returned outcome may then be a heap number (spec D13), so
+    // the returning form is measured short of the padding and the sender's form up to it
+    it('TermScanner.scanForAvailability and its accessors allocate nothing short of the padding', async () => {
         const term = filledTerm();
 
         await expectNoAllocation((n) => {
             for (let i = 0; i < n; i++) {
-                const outcome = TermScanner.scanForAvailability(term, 0, 1408 + (i & 1) * 4096);
+                const outcome = TermScanner.scanForAvailability(term, 0, 200 + (i & 1) * 1208);
                 sum[0] = (sum[0]! + TermScanner.available(outcome) + TermScanner.padding(outcome)) | 0;
+            }
+        }, ITERATIONS);
+    });
+
+    it('TermScanner.scanForAvailabilityInto allocates nothing, up to the padding and short of it', async () => {
+        const term = filledTerm();
+        const out = new Int32Array(2);
+
+        await expectNoAllocation((n) => {
+            for (let i = 0; i < n; i++) {
+                TermScanner.scanForAvailabilityInto(term, 0, 1408 + (i & 1) * 4096, out);
+                sum[0] = (sum[0]! + out[0]! + out[1]!) | 0;
             }
         }, ITERATIONS);
     });

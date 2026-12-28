@@ -781,7 +781,8 @@ export class LongHalves2LongHashMap {
      */
     public minValue(): number {
         const missingValue = this._missingValue;
-        let min = 0 === this._size ? missingValue : Long.MAX_VALUE;
+        // Infinity, not Long.MAX_VALUE: a time of putTime can be above it (spec D5)
+        let min = 0 === this._size ? missingValue : Infinity;
 
         const values = this._values;
         const length = values.length;

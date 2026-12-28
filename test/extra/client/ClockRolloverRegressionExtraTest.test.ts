@@ -7,14 +7,17 @@ import { CopyBroadcastReceiver } from '../../../src/agrona/concurrent/broadcast/
 import { NoOpIdleStrategy } from '../../../src/agrona/concurrent/NoOpIdleStrategy.js';
 import type { Lock } from '../../../src/agrona/concurrent/NoOpLock.js';
 import { AtomicCounter } from '../../../src/agrona/concurrent/status/AtomicCounter.js';
+import { CountersManager } from '../../../src/agrona/concurrent/status/CountersManager.js';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import { NEVER_NS } from '../../../src/agrona/jdk.js';
+import { StandardCharsets } from '../../../src/agrona/jdkLang.js';
 import { Aeron } from '../../../src/client/Aeron.js';
 import { ClientConductor } from '../../../src/client/ClientConductor.js';
 import { DriverProxy } from '../../../src/client/DriverProxy.js';
 import { DriverTimeoutException } from '../../../src/client/exceptions/DriverTimeoutException.js';
 import { LogBufferDescriptor } from '../../../src/client/logbuffer/LogBufferDescriptor.js';
 import { LogBuffers } from '../../../src/client/LogBuffers.js';
+import { HeartbeatTimestamp } from '../../../src/client/status/HeartbeatTimestamp.js';
 import { MemoryLogFactory } from '../../../src/driver/buffer/MemoryLogFactory.js';
 import { assertThrows } from '../../support/Assertions.js';
 import { mock } from '../../support/Mockito.js';
@@ -75,12 +78,34 @@ describe('ClockRolloverRegression client', () => {
     }
 
     it('keepaliveGoesOnPast2To53Regression', () => {
+        let timeMs = 1000;
+        context.epochClock({ time: () => timeMs });
+        (driverProxy.timeOfLastDriverKeepaliveMs as Mock<() => number>).mockImplementation(() => timeMs);
+        const heartbeat = HeartbeatTimestamp.allocate(
+            new UnsafeBuffer(new ArrayBuffer(1024)),
+            'client-heartbeat',
+            HeartbeatTimestamp.HEARTBEAT_TYPE_ID,
+            new CountersManager(
+                context.countersMetaDataBuffer() as UnsafeBuffer,
+                context.countersValuesBuffer() as UnsafeBuffer,
+                StandardCharsets.US_ASCII,
+            ),
+            context.clientId(),
+        );
         const conductor = newConductor();
-
-        for (let i = 1; i <= 5; i++) {
-            timeNs += 600 * MS;
+        const advance = (millis: number): void => {
+            timeNs += millis * MS;
+            timeMs += millis;
             conductor.doWork();
-            expect(driverProxy.timeOfLastDriverKeepaliveMs).toHaveBeenCalledTimes(i);
+        };
+
+        for (let i = 0; i < 4; i++) {
+            advance(600);
+            expect(heartbeat.get()).toBe(timeMs);
+            const sentMs = timeMs;
+            // within the interval of 500 ms of the keepalive just sent: none
+            advance(100);
+            expect(heartbeat.get()).toBe(sentMs);
         }
 
         expect(timeNs).toBeGreaterThan(LIMIT_NS);
@@ -97,6 +122,7 @@ describe('ClockRolloverRegression client', () => {
         expect(timeNs).toBeGreaterThan(LIMIT_NS);
     });
 
+    // defensive: `checkLingeringResources` sees only logs that already have a deadline
     it('aLogThatDoesNotLingerIsNotDuePast2To53Regression', () => {
         const logBuffers = newLogBuffers();
 

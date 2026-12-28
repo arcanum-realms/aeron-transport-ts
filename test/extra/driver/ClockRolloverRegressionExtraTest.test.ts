@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import type { AtomicCounter } from '../../../src/agrona/concurrent/status/AtomicCounter.js';
+import { HeaderFlyweight } from '../../../src/client/protocol/HeaderFlyweight.js';
 import { RttMeasurementFlyweight } from '../../../src/client/protocol/RttMeasurementFlyweight.js';
 import type { CongestionControl } from '../../../src/driver/CongestionControl.js';
 import type { FlowControl } from '../../../src/driver/FlowControl.js';
@@ -24,7 +25,7 @@ const LIMIT_NS = 2 ** 53;
 const MS = 1_000_000;
 
 describe('ClockRolloverRegression driver', () => {
-    // old code: `LongOverflowError` from the `put` of the time into the map
+    // old code: `RangeError` from the `Long.checkSafe` of the `put` of the time into the map
     it('receiverLivenessGoesOnPast2To53Regression', () => {
         const tracker = new ReceiverLivenessTracker();
         const nowNs = LIMIT_NS + 1000 * MS;
@@ -36,7 +37,7 @@ describe('ClockRolloverRegression driver', () => {
         expect(tracker.hasReceivers()).toBe(false);
     });
 
-    // old code: `LongOverflowError` from the second status message
+    // old code: `RangeError` from `Long.checkSafe` on the second status message
     it('networkPublicationConnectionTimesOutPast2To53Regression', () => {
         const rig = new SenderRig();
         try {
@@ -77,6 +78,31 @@ describe('ClockRolloverRegression driver', () => {
         }
     });
 
+    // fails on the old code with a status message deadline of `now - 1`, which is `now` above 2^54
+    it('aResponseSetupIsSentInTheCycleOfADeadlineResetPast2To54Regression', () => {
+        const rig = new ReceiverRig();
+        try {
+            rig.clock.update(2 ** 54 + 1000 * MS);
+            rig.receiver.onStart(); // the duty cycle is measured from now, not from 0
+            const image = rig.join();
+            rig.cycle();
+            const sendResponseSetup = vi.spyOn(rig.endpoint, 'sendResponseSetup');
+
+            image.responseSessionId(99);
+            image.requestNextSmDeadlineReset();
+            const scheduler = image as unknown as {
+                scheduleStatusMessage: (smPosition: number, receiverWindowLength: number) => void;
+            };
+            scheduler.scheduleStatusMessage(image.joinPosition(), rig.windowLength);
+            rig.cycle();
+
+            expect(sendResponseSetup).toHaveBeenCalledWith(expect.anything(), rig.sessionId, rig.streamId, 99);
+            expect(rig.errors).toEqual([]);
+        } finally {
+            rig.close();
+        }
+    });
+
     // guard
     it('rttOfARequestSentBeforeAndAnsweredAfter2To53Regression', () => {
         const rig = new ReceiverRig();
@@ -84,8 +110,16 @@ describe('ClockRolloverRegression driver', () => {
             const image = rig.join();
             const congestionControl = (image as unknown as { congestionControl: CongestionControl }).congestionControl;
             const onRtt = vi.spyOn(congestionControl, 'onRttMeasurement');
+            vi.spyOn(congestionControl, 'shouldMeasureRtt').mockReturnValue(true);
+            image.addDestinationConnectionIfUnknown(0, rig.sourceAddress);
+
+            rig.clock.update(LIMIT_NS - 1000);
+            image.initiateAnyRttMeasurements(rig.clock.nanoTime());
+            const requests = rig.sent(HeaderFlyweight.HDR_TYPE_RTTM);
+            expect(requests).toHaveLength(1);
+            const request = new RttMeasurementFlyweight(new UnsafeBuffer(requests[0] as Uint8Array));
             const reply = new RttMeasurementFlyweight(new UnsafeBuffer(new Uint8Array(64)));
-            reply.echoTimestampNs(BigInt(LIMIT_NS - 1000)).receptionDelta(0n);
+            reply.echoTimestampNs(request.echoTimestampNs()).receptionDelta(0n);
 
             rig.clock.update(LIMIT_NS + 1000);
             image.onRttMeasurement(reply, 0, rig.sourceAddress);
@@ -125,13 +159,15 @@ describe('ClockRolloverRegression driver', () => {
         at(delayEndNs + 1000);
         expect(resend).toHaveBeenCalledTimes(1);
 
-        // a NAK while the action lingers is ignored; after the linger it is accepted again
+        // a NAK while the action lingers is ignored: the delay of a resend for it passes, still within the linger
         const lingerEndNs = nowNs + 40 * MS;
-        at(lingerEndNs - 1000);
+        at(nowNs + 1000);
         nak();
-        at(lingerEndNs - 500);
+        at(nowNs + 20 * MS + 1000);
         expect(resend).toHaveBeenCalledTimes(1);
+        // after the linger it is accepted again
         at(lingerEndNs + 1000);
+        expect(resend).toHaveBeenCalledTimes(1);
         nak();
         at(nowNs + 20 * MS + 1000);
         expect(resend).toHaveBeenCalledTimes(2);

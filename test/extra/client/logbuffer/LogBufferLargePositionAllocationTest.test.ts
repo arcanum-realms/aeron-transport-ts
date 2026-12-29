@@ -234,14 +234,20 @@ describe.each([
             exerciseEverything();
             const term = filledTerm(backing, termId);
             const header = new Header(0, SHIFT).buffer(term);
-            await expectNoAllocation((n) => {
-                let acc = 0;
-                for (let i = 0; i < n; i++) {
-                    header.offset(0);
-                    acc += header.position() + header.termId();
-                }
-                sum[0] = acc;
-            }, ITERATIONS);
+            // `position()` returns a Java long: above 2^31 it is a heap number of 16 bytes where V8 does not inline the
+            // method into its caller, which depends on what it inlined before (spec D127)
+            await expectNoAllocation(
+                (n) => {
+                    let acc = 0;
+                    for (let i = 0; i < n; i++) {
+                        header.offset(0);
+                        acc += header.position() + header.termId();
+                    }
+                    sum[0] = acc;
+                },
+                ITERATIONS,
+                0 === termId ? 0 : 1,
+            );
             expect(sum[0]).not.toBeNaN();
         });
 

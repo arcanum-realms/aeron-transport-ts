@@ -23,6 +23,8 @@ v8.setFlagsFromString('--allow-natives-syntax');
 const prepareForOptimization = new Function('f', '%PrepareFunctionForOptimization(f);') as (f: unknown) => void;
 const optimizeOnNextCall = new Function('f', '%OptimizeFunctionOnNextCall(f);') as (f: unknown) => void;
 const optimizationStatus = new Function('f', 'return %GetOptimizationStatus(f);') as (f: unknown) => number;
+// whether the next call of `f` runs its TurboFan code: the same on every node, unlike the bits of the status
+const isOptimized = new Function('f', 'return %ActiveTierIsTurbofan(f);') as (f: unknown) => boolean;
 
 export const ITERATIONS = 2_000_000;
 const WARM_UP = 100_000;
@@ -79,12 +81,23 @@ function youngBytes(): number {
  * The warm up scales with the measured iterations (an eighth of them, between 1,000 and WARM_UP): a caller with few,
  * expensive iterations (fragmented or interleaved reassembly) would otherwise spend more time warming up than
  * measuring, while the optimizer needs only a few thousand iterations to compile the loop.
+ *
+ * `optimized` says whether `run` had its TurboFan code before and after the measured call. If not, the numbers are those
+ * of a lower tier, which boxes, and say nothing about the code (see measureOptimized).
  */
 export async function measure(
     run: (iterations: number) => void,
     iterations: number,
     settle = false,
-): Promise<{ collections: number; allCollections: number; youngGrowth: number; heapGrowth: number; detail: string }> {
+    extraWarmUps = 0,
+): Promise<{
+    optimized: boolean;
+    collections: number;
+    allCollections: number;
+    youngGrowth: number;
+    heapGrowth: number;
+    detail: string;
+}> {
     const warmUp = Math.min(WARM_UP, Math.max(1_000, iterations >> 3));
     // Force a synchronous TurboFan compile of `run` before it is measured. Left to the JIT, the loop tiers up through
     // Maglev and on-stack replacement on a background thread: on a loaded host (vitest runs the test files in parallel)
@@ -96,6 +109,14 @@ export async function measure(
     run(warmUp);
     optimizeOnNextCall(run);
     run(warmUp);
+    // after an attempt that did not run optimised: more calls for the type feedback, then compile again
+    for (let round = 0; round < extraWarmUps; round++) {
+        await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+        prepareForOptimization(run);
+        run(warmUp);
+        optimizeOnNextCall(run);
+        run(warmUp);
+    }
     const statusAfterCompile = optimizationStatus(run);
     const settleRounds = settle ? await settleUntilQuiet(run, warmUp) : 0;
 
@@ -109,11 +130,13 @@ export async function measure(
     observer.takeRecords();
     const before = process.memoryUsage().heapUsed;
     const youngBefore = youngBytes();
+    const optimizedBefore = isOptimized(run);
 
     run(iterations);
 
     const youngGrowth = youngBytes() - youngBefore;
     const heapGrowth = process.memoryUsage().heapUsed - before;
+    const optimized = optimizedBefore && isOptimized(run);
     await new Promise((resolve) => setImmediate(resolve));
     const kinds = observer.takeRecords().map((e) => (e as unknown as Collection).detail?.kind);
     const collections = kinds.filter((kind) => kind === constants.NODE_PERFORMANCE_GC_MINOR).length;
@@ -125,7 +148,7 @@ export async function measure(
     // the optimization status (a %GetOptimizationStatus bit field) after the forced compile and after the measured run,
     // so that a failure under load says which tier the loop ran in (issue #46)
     const detail = `status 0x${statusAfterCompile.toString(16)}/0x${optimizationStatus(run).toString(16)}, settle ${settleRounds}`;
-    return { collections, allCollections, youngGrowth, heapGrowth, detail };
+    return { optimized, collections, allCollections, youngGrowth, heapGrowth, detail };
 }
 
 let boxed = 0;
@@ -189,6 +212,30 @@ async function allocationSites(run: (iterations: number) => void, iterations: nu
     }
 }
 
+/** The most attempts in a row that may fail to run optimised. */
+const MAX_UNOPTIMIZED = 10;
+
+/**
+ * The first measurement of `run` that ran optimised. An attempt that did not (a background compile still in flight, a
+ * deoptimisation in the measured call) decides nothing, neither a pass nor retained memory: it is repeated after more
+ * warm up. A loop that is never optimised fails.
+ */
+async function measureOptimized(
+    run: (iterations: number) => void,
+    iterations: number,
+    settle: boolean,
+    attempts: string[],
+): Promise<Awaited<ReturnType<typeof measure>>> {
+    for (let extraWarmUps = 0; extraWarmUps < MAX_UNOPTIMIZED; extraWarmUps++) {
+        const measured = await measure(run, iterations, settle, extraWarmUps);
+        if (measured.optimized) {
+            return measured;
+        }
+        attempts.push(`not optimised: ${measured.collections} collections, ${measured.detail}`);
+    }
+    expect.fail(`the loop never ran optimised over ${iterations} iterations; attempts ${attempts.join('; ')}`);
+}
+
 const MAX_CALIBRATED_ITERATIONS = 32_000_000;
 const MIN_CONTROL_COLLECTIONS = 16;
 export const MAX_ATTEMPTS = 6;
@@ -239,7 +286,12 @@ async function measureAttempts(
 ): Promise<{ passed: boolean; collections: number }> {
     let minimum = Infinity;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        const { collections, allCollections, youngGrowth, heapGrowth, detail } = await measure(run, n, bound <= 1);
+        const { collections, allCollections, youngGrowth, heapGrowth, detail } = await measureOptimized(
+            run,
+            n,
+            bound <= 1,
+            attempts,
+        );
         // the detail of every attempt goes into the failure message (issue #42): a flake under load names its numbers
         attempts.push(
             `#${attempt + 1}: ${collections} collections, heap growth ${heapGrowth} B (young ${youngGrowth} B), ${detail}`,
@@ -279,10 +331,15 @@ export async function expectNoAllocation(
     }
 
     let n = iterations;
-    let { collections: controlCollections, heapGrowth: controlGrowth } = await measure(control, n);
+    let { collections: controlCollections, heapGrowth: controlGrowth } = await measureOptimized(control, n, false, []);
     while (controlCollections < MIN_CONTROL_COLLECTIONS && n < MAX_CALIBRATED_ITERATIONS) {
         n = Math.min(n * 2, MAX_CALIBRATED_ITERATIONS);
-        ({ collections: controlCollections, heapGrowth: controlGrowth } = await measure(control, n));
+        ({ collections: controlCollections, heapGrowth: controlGrowth } = await measureOptimized(
+            control,
+            n,
+            false,
+            [],
+        ));
     }
     expect(controlCollections, 'minor collections of the control').toBeGreaterThan(0);
 

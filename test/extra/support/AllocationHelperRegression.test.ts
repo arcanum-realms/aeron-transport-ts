@@ -3,6 +3,41 @@
 import { describe, expect, it } from 'vitest';
 import { expectNoAllocation } from '../../support/Allocation.js';
 
+// after the import of the helper, which allows the intrinsics
+const deoptimize = new Function('f', '%DeoptimizeFunction(f);') as (f: unknown) => void;
+
+const SPOILED_ITERATIONS = 500_000;
+/** How many measured runs of `keptUnoptimised` are still to be spoiled. */
+let spoil = 0;
+let retained: number[][] = [];
+
+/**
+ * Allocates nothing, except in its first `spoil` measured runs: those leave the function unoptimised and retain 8 MB, as
+ * an attempt that the optimising compiler had not reached yet did.
+ */
+function keptUnoptimised(n: number): void {
+    for (let i = 0; i < n; i++) {
+        small = (small + i) & 0xffff;
+    }
+    if (SPOILED_ITERATIONS === n && spoil > 0) {
+        spoil--;
+        for (let i = 0; i < 1_000; i++) {
+            retained.push(new Array<number>(1_000).fill(i));
+        }
+        deoptimize(keptUnoptimised);
+    }
+}
+
+/** Allocates nothing and is never left optimised by a measured run. */
+function neverOptimised(n: number): void {
+    for (let i = 0; i < n; i++) {
+        small = (small + i) & 0xffff;
+    }
+    if (SPOILED_ITERATIONS === n) {
+        deoptimize(neverOptimised);
+    }
+}
+
 /** The attempts of one test: each must give the same verdict. */
 const TIMES = 20;
 
@@ -65,4 +100,18 @@ describe('AllocationHelperRegression', () => {
             expect(small).toBeGreaterThanOrEqual(0);
         },
     );
+
+    it('anAttemptThatDidNotRunOptimisedDecidesNothingRegression', async () => {
+        for (let i = 0; i < 5; i++) {
+            spoil = 2;
+            retained = [];
+            await expectNoAllocation(keptUnoptimised, SPOILED_ITERATIONS);
+            expect(spoil, `time ${i}`).toBe(0);
+        }
+        retained = [];
+    });
+
+    it('aLoopThatIsNeverOptimisedFailsAndSaysSoRegression', async () => {
+        await expect(expectNoAllocation(neverOptimised, SPOILED_ITERATIONS)).rejects.toThrow(/never ran optimised/);
+    });
 });

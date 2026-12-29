@@ -1,6 +1,6 @@
 import dgram from 'node:dgram';
 import { describe, expect, it } from 'vitest';
-import { freeUdpPort, syncLookup } from '../../support/Udp.js';
+import { firstPortOfSlice, freeUdpPort, syncLookup } from '../../support/Udp.js';
 
 describe('UdpHelpersExtraTest', () => {
     it('freeUdpPortNeverRepeatsAndIsOutsideTheEphemeralRangeRegression', () => {
@@ -25,6 +25,16 @@ describe('UdpHelpersExtraTest', () => {
             expect(next).not.toBe(first);
         } finally {
             holder.close();
+        }
+    });
+
+    it('twoProcessesStartToDrawAtDifferentPortsOfTheirSliceRegression', () => {
+        const starts = [1000, 1001, 1299, 4321].map(firstPortOfSlice);
+
+        expect(new Set(starts).size).toBe(starts.length);
+        for (const start of starts) {
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(start).toBeLessThan(300);
         }
     });
 });

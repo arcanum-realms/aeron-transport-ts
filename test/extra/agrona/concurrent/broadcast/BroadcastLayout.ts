@@ -65,6 +65,11 @@ export const CONTROL_BACKOFF = 1;
 export const CONTROL_DONE = 2;
 /** The messages the transmitter has sent, updated every 64 messages. */
 export const CONTROL_PROGRESS = 3;
+/** The receivers that have accepted a message: the transmitter waits for all of them after its first one. */
+export const CONTROL_ACCEPTED = 4;
+/** Set to 1 by the transmitter when it starts to wait for the receivers. */
+export const CONTROL_WAITING = 5;
+export const CONTROL_LENGTH = 6 * Int32Array.BYTES_PER_ELEMENT;
 
 export type ReceiverStyle = 'fast' | 'stall-until-done' | 'copy-stalling';
 
@@ -77,6 +82,8 @@ export interface BroadcastWorkerData {
     workers: number;
     seed: number;
     messages: number;
+    /** The receiver does not receive until the transmitter waits for it or is done, as one without a core. */
+    heldBack?: boolean;
 }
 
 export interface TransmitterResult {

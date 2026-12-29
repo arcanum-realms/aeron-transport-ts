@@ -1128,3 +1128,65 @@ describe('NetworkPublicationNetworkInputExtraTest', () => {
         );
     });
 });
+
+describe('NetworkPublicationNestedScanExtraTest', () => {
+    const FRAME = 1024;
+
+    /** A log that ends in two frames and 1024 bytes of padding, the first frame sent; `next` runs once in a send. */
+    function rigAtTheTermEnd(): { rig: SenderRig; start: number; duringNextSend: (run: () => void) => void } {
+        const rig = new SenderRig({ startTermOffset: 64 * 1024 - 3 * FRAME });
+        const start = rig.senderPosition.get();
+        rig.producer.offer(new Uint8Array(992));
+        rig.producer.offer(new Uint8Array(992));
+        rig.producer.offer(new Uint8Array(1100)); // does not fit: padding, and the message goes to the next term
+        rig.sender.doWork();
+        rig.sendStatusMessage(start, FRAME);
+        rig.sender.doWork();
+        expect(rig.senderPosition.get()).toBe(start + FRAME);
+
+        const send = rig.socket.send.bind(rig.socket);
+        let pending: (() => void) | null = null;
+        rig.socket.send = (slot: Uint8Array, ...args: unknown[]): void => {
+            send(slot, ...args);
+            const run = pending;
+            pending = null;
+            run?.();
+        };
+
+        return { rig, start, duringNextSend: (run) => (pending = run) };
+    }
+
+    // `sendData` and `resend` scan into one array, so a resend inside a send writes it again
+    it('aSendThatRunsAResendStillAdvancesPastThePaddingRegression', () => {
+        const { rig, start, duringNextSend } = rigAtTheTermEnd();
+        try {
+            duringNextSend(() => rig.publication.resend(rig.initialTermId, 64 * 1024 - 3 * FRAME, FRAME));
+            rig.sendStatusMessage(start, 8 * FRAME);
+            rig.sender.doWork();
+
+            expect(rig.senderPosition.get()).toBe(64 * 1024);
+            expect(rig.errors).toEqual([]);
+        } finally {
+            rig.close();
+        }
+    });
+
+    it('aResendWhoseSendRunsAResendStillCountsThePaddingRegression', () => {
+        const { rig, start, duringNextSend } = rigAtTheTermEnd();
+        try {
+            rig.sendStatusMessage(start, 8 * FRAME);
+            rig.sender.doWork();
+            expect(rig.senderPosition.get()).toBe(64 * 1024);
+            const before = rig.retransmittedBytes.get();
+
+            duringNextSend(() => rig.publication.resend(rig.initialTermId, 64 * 1024 - 3 * FRAME, FRAME));
+            rig.publication.resend(rig.initialTermId, 64 * 1024 - 2 * FRAME, 2 * FRAME);
+
+            // the nested frame, and the frame and the padding of the outer resend
+            expect(rig.retransmittedBytes.get() - before).toBe(3 * FRAME);
+            expect(rig.errors).toEqual([]);
+        } finally {
+            rig.close();
+        }
+    });
+});

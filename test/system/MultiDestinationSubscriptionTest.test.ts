@@ -586,73 +586,73 @@ describe('MultiDestinationSubscriptionTest', () => {
         expect(tests.errors()).toEqual([]);
     });
 
-    it.for([`aeron:udp?endpoint=localhost:${PORT_8889}`])(
-        'shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds %s',
-        async (channel) => {
-            begin('shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds');
-            const errorMatches = (err: string): boolean =>
-                err.includes('Address already in use') || err.includes('Address in use') || err.includes('EADDRINUSE');
-            launch({ onError: vi.fn() });
+    it.for([['aeron:udp?endpoint=localhost:8889', `aeron:udp?endpoint=localhost:${PORT_8889}`]] as [
+        title: string,
+        channel: string,
+    ][])('shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds %s', async ([, channel]) => {
+        begin('shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds');
+        const errorMatches = (err: string): boolean =>
+            err.includes('Address already in use') || err.includes('Address in use') || err.includes('EADDRINUSE');
+        launch({ onError: vi.fn() });
 
-            const sub1 = clientA.aeron.addSubscription(channel, STREAM_ID);
-            const mdsSubscription = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            let exception: unknown = null;
-            try {
-                mdsSubscription.addDestination(sub1.channel());
-            } catch (ex) {
-                exception = ex;
-            }
-            expect(exception).toBeInstanceOf(RegistrationException);
-            expect(errorMatches((exception as RegistrationException).message)).toBe(true);
+        const sub1 = clientA.aeron.addSubscription(channel, STREAM_ID);
+        const mdsSubscription = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        let exception: unknown = null;
+        try {
+            mdsSubscription.addDestination(sub1.channel());
+        } catch (ex) {
+            exception = ex;
+        }
+        expect(exception).toBeInstanceOf(RegistrationException);
+        expect(errorMatches((exception as RegistrationException).message)).toBe(true);
 
-            const errors = (): number =>
-                clientA.aeron.countersReader().getCounterValue(SystemCounterDescriptor.ERRORS.id());
-            await tests.drainUntil(
-                () => 1 === errors(),
-                CAP,
-                () => 'one error counted (at ' + errors() + ')',
-            );
-            mdsSubscription.close();
-            sub1.close();
+        const errors = (): number =>
+            clientA.aeron.countersReader().getCounterValue(SystemCounterDescriptor.ERRORS.id());
+        await tests.drainUntil(
+            () => 1 === errors(),
+            CAP,
+            () => 'one error counted (at ' + errors() + ')',
+        );
+        mdsSubscription.close();
+        sub1.close();
 
-            const mdsSubscription2 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            mdsSubscription2.addDestination(channel);
+        const mdsSubscription2 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        mdsSubscription2.addDestination(channel);
 
-            exception = null;
-            try {
-                clientA.aeron.addSubscription(channel, STREAM_ID);
-            } catch (ex) {
-                exception = ex;
-            }
-            expect(exception).toBeInstanceOf(RegistrationException);
-            expect(errorMatches((exception as RegistrationException).message)).toBe(true);
+        exception = null;
+        try {
+            clientA.aeron.addSubscription(channel, STREAM_ID);
+        } catch (ex) {
+            exception = ex;
+        }
+        expect(exception).toBeInstanceOf(RegistrationException);
+        expect(errorMatches((exception as RegistrationException).message)).toBe(true);
 
-            await tests.drainUntil(
-                () => 2 === errors(),
-                CAP,
-                () => 'two errors counted (at ' + errors() + ')',
-            );
-            mdsSubscription2.close();
+        await tests.drainUntil(
+            () => 2 === errors(),
+            CAP,
+            () => 'two errors counted (at ' + errors() + ')',
+        );
+        mdsSubscription2.close();
 
-            const mdsSubscription1 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            const mdsSubscription3 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            mdsSubscription1.addDestination(channel);
-            exception = null;
-            try {
-                mdsSubscription3.addDestination(channel);
-            } catch (ex) {
-                exception = ex;
-            }
-            expect(exception).toBeInstanceOf(RegistrationException);
-            expect(errorMatches((exception as RegistrationException).message)).toBe(true);
+        const mdsSubscription1 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        const mdsSubscription3 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        mdsSubscription1.addDestination(channel);
+        exception = null;
+        try {
+            mdsSubscription3.addDestination(channel);
+        } catch (ex) {
+            exception = ex;
+        }
+        expect(exception).toBeInstanceOf(RegistrationException);
+        expect(errorMatches((exception as RegistrationException).message)).toBe(true);
 
-            await tests.drainUntil(
-                () => 3 === errors(),
-                CAP,
-                () => 'three errors counted (at ' + errors() + ')',
-            );
-        },
-    );
+        await tests.drainUntil(
+            () => 3 === errors(),
+            CAP,
+            () => 'three errors counted (at ' + errors() + ')',
+        );
+    });
 
     it('shouldCleanupMdcDestinationWhenSubscriptionIsClosed', async () => {
         begin('shouldCleanupMdcDestinationWhenSubscriptionIsClosed');

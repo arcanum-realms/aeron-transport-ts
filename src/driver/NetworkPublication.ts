@@ -641,6 +641,8 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
                 const outcome = this.scanOutcome;
                 scanForAvailabilityInto(termBuffer, offset, Math.min(this._mtuLength, remainingBytes), outcome);
                 const availableBytes = outcome[0] as number;
+                // read before the send: a send that runs a resend writes the array again
+                const paddingBytes = outcome[1] as number;
                 if (availableBytes <= 0) {
                     break;
                 }
@@ -650,7 +652,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
                     break;
                 }
 
-                bytesSent = availableBytes + (outcome[1] as number);
+                bytesSent = availableBytes + paddingBytes;
                 remainingBytes -= bytesSent;
                 totalBytesSent += bytesSent;
             } while (remainingBytes > 0);
@@ -952,12 +954,14 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
             const outcome = this.scanOutcome;
             scanForAvailabilityInto(termBuffer, termOffset, scanLimit, outcome);
             const availableBytes = outcome[0] as number;
+            // read before the send: a send that runs a resend writes the array again
+            const paddingBytes = outcome[1] as number;
             if (availableBytes > 0) {
                 if (availableBytes === this.doSend(termBuffer, termOffset, availableBytes)) {
                     this.timeOfLastDataOrHeartbeatNs = this.now[0] as number;
                     this.trackSenderLimits = true;
 
-                    bytesSent = availableBytes + (outcome[1] as number);
+                    bytesSent = availableBytes + paddingBytes;
                     this.senderPosition.addRelease(bytesSent);
                 } else {
                     this.shortSends.increment();

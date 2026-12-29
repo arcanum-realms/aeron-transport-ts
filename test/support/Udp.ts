@@ -170,7 +170,12 @@ export function hasIpv6Loopback(): boolean {
 const PORT_SLICE = 300;
 const PORT_BASE = 20_000;
 const PORT_SLICES = 40;
-let sliceNext = 0;
+/** Where in its slice a process starts to draw: two runs on one machine would otherwise draw the same ports. */
+export function firstPortOfSlice(pid: number): number {
+    return pid % PORT_SLICE;
+}
+
+let sliceNext = firstPortOfSlice(process.pid);
 const issued = new Set<number>();
 
 function workerSlice(): number {

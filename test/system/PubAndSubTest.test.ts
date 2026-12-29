@@ -56,11 +56,18 @@ const IPC_URI = 'aeron:ipc';
 const STREAM_ID = 1001;
 const MS = 1_000_000;
 
-const CHANNELS = [
-    `aeron:udp?endpoint=localhost:${PORT_24325}`,
-    `aeron:udp?endpoint=localhost:${PORT_24325}|session=id=55555`,
-    `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`,
-    IPC_URI,
+/** The channels, each with the title of its test: Java's, with Java's port, whatever port this run has. */
+const CHANNELS: [title: string, channel: string][] = [
+    ['aeron:udp?endpoint=localhost:24325', `aeron:udp?endpoint=localhost:${PORT_24325}`],
+    [
+        'aeron:udp?endpoint=localhost:24325|session=id=55555',
+        `aeron:udp?endpoint=localhost:${PORT_24325}|session=id=55555`,
+    ],
+    [
+        'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost',
+        `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`,
+    ],
+    [IPC_URI, IPC_URI],
 ];
 
 const IPC_REASON = 'IPC is not ported (spec section 3, D54)';
@@ -186,7 +193,7 @@ describe('PubAndSubTest', () => {
         );
     }
 
-    it.for(CHANNELS)('shouldReceivePublishedMessageViaPollFile %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceivePublishedMessageViaPollFile %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -254,7 +261,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRollover %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRollover %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -278,7 +285,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterRolloverWithMinimalPaddingHeader %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterRolloverWithMinimalPaddingHeader %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -333,7 +340,7 @@ describe('PubAndSubTest', () => {
     it.for(CHANNELS)(
         'shouldReceivePublishedMessageOneForOneWithDataLoss %s',
         { timeout: 20_000 },
-        async (channel, { skip }) => {
+        async ([, channel], { skip }) => {
             if (IPC_URI === channel) {
                 skip(IPC_REASON);
             }
@@ -376,7 +383,7 @@ describe('PubAndSubTest', () => {
         },
     );
 
-    it.for(CHANNELS)('shouldReceivePublishedMessageBatchedWithDataLoss %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceivePublishedMessageBatchedWithDataLoss %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -416,7 +423,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRolloverBatched %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRolloverBatched %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -448,7 +455,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPadding %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPadding %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -477,7 +484,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPaddingBatched %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPaddingBatched %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -510,7 +517,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldReceiveOnlyAfterSendingUpToFlowControlLimit %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceiveOnlyAfterSendingUpToFlowControlLimit %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -557,7 +564,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldReceivePublishedMessageOneForOneWithReSubscription %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceivePublishedMessageOneForOneWithReSubscription %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -596,7 +603,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldFragmentExactMessageLengthsCorrectly %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldFragmentExactMessageLengthsCorrectly %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -623,7 +630,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldNoticeDroppedSubscriber %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldNoticeDroppedSubscriber %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -817,60 +824,63 @@ describe('PubAndSubTest', () => {
     // `BufferClaim`, which only a log that the subscriber reads directly (IPC) delivers; a UDP receiver drops them.
     it.skip('shouldReturnCompleteHeaderForAssembledMessages', () => {});
 
-    it.for(CHANNELS)('shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers %s', async (channel, { skip }) => {
-        if (IPC_URI === channel) {
-            skip(IPC_REASON);
-        }
-        begin('shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers');
-        driverContext((context) => context.timerIntervalNs(1500 * MS).publicationConnectionTimeoutNs(2000 * MS));
-        launch(channel);
-        await tests.awaitConnected(publication);
-        await tests.awaitConnected(subscription);
+    it.for(CHANNELS)(
+        'shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers %s',
+        async ([, channel], { skip }) => {
+            if (IPC_URI === channel) {
+                skip(IPC_REASON);
+            }
+            begin('shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers');
+            driverContext((context) => context.timerIntervalNs(1500 * MS).publicationConnectionTimeoutNs(2000 * MS));
+            launch(channel);
+            await tests.awaitConnected(publication);
+            await tests.awaitConnected(subscription);
 
-        const random = mulberry32(42);
-        const claimLength = 1 + Math.floor(random() * 999);
-        const bufferClaim = new BufferClaim();
-        await tests.drainUntil(
-            () => publication.tryClaim(claimLength, bufferClaim) >= 0,
-            CAP,
-            () => 'a claim of ' + claimLength,
-        );
-        const msgLength = bufferClaim.length();
-        const fill = Math.floor(random() * 256);
-        for (let i = 0; i < msgLength; i++) {
-            bufferClaim.buffer().putByte(bufferClaim.offset() + i, fill);
-        }
-        bufferClaim.commit();
+            const random = mulberry32(42);
+            const claimLength = 1 + Math.floor(random() * 999);
+            const bufferClaim = new BufferClaim();
+            await tests.drainUntil(
+                () => publication.tryClaim(claimLength, bufferClaim) >= 0,
+                CAP,
+                () => 'a claim of ' + claimLength,
+            );
+            const msgLength = bufferClaim.length();
+            const fill = Math.floor(random() * 256);
+            for (let i = 0; i < msgLength; i++) {
+                bufferClaim.buffer().putByte(bufferClaim.offset() + i, fill);
+            }
+            bufferClaim.commit();
 
-        let received = false;
-        const handler: FragmentHandler = {
-            onFragment: (_buffer, _offset, length) => {
-                received = true;
-                expect(length).toBe(msgLength);
-            },
-        };
-        await tests.drainUntil(
-            () => subscription.poll(handler, 1) > 0,
-            CAP,
-            () => 'the message',
-        );
-        expect(received).toBe(true);
+            let received = false;
+            const handler: FragmentHandler = {
+                onFragment: (_buffer, _offset, length) => {
+                    received = true;
+                    expect(length).toBe(msgLength);
+                },
+            };
+            await tests.drainUntil(
+                () => subscription.poll(handler, 1) > 0,
+                CAP,
+                () => 'the message',
+            );
+            expect(received).toBe(true);
 
-        subscription.close();
+            subscription.close();
 
-        const clock = tests.clock as NonNullable<typeof tests.clock>;
-        const startNs = clock.nanoTime();
-        await tests.drainUntil(
-            () => !publication.isConnected(),
-            CAP,
-            () => 'a publication that is not connected',
-        );
-        const durationNs = clock.nanoTime() - startNs;
-        expect(durationNs).toBeLessThan(node.driver.context().timerIntervalNs() / 2);
-        expect(unexpectedErrors()).toEqual([]);
-    });
+            const clock = tests.clock as NonNullable<typeof tests.clock>;
+            const startNs = clock.nanoTime();
+            await tests.drainUntil(
+                () => !publication.isConnected(),
+                CAP,
+                () => 'a publication that is not connected',
+            );
+            const durationNs = clock.nanoTime() - startNs;
+            expect(durationNs).toBeLessThan(node.driver.context().timerIntervalNs() / 2);
+            expect(unexpectedErrors()).toEqual([]);
+        },
+    );
 
-    it.for(CHANNELS)('shouldCleanupImagesWhenPublicationIsClosed %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldCleanupImagesWhenPublicationIsClosed %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -942,7 +952,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldAssignOwnerIdForEachStreamCounter %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldAssignOwnerIdForEachStreamCounter %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -958,7 +968,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldReflectPublicationTypeInTheCountersAndLogMetadata %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReflectPublicationTypeInTheCountersAndLogMetadata %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }

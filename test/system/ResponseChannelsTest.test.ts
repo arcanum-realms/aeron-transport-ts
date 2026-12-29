@@ -201,11 +201,17 @@ describe('ResponseChannelsTest', () => {
     }, 10_000);
 
     it.each([
-        `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`,
-        `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|session-id=71`,
+        [
+            'aeron:udp?control-mode=response|control=localhost:10002',
+            `aeron:udp?control-mode=response|control=localhost:${PORT_10002}`,
+        ],
+        [
+            'aeron:udp?control-mode=response|control=localhost:10002|session-id=71',
+            `aeron:udp?control-mode=response|control=localhost:${PORT_10002}|session-id=71`,
+        ],
     ])(
         'shouldConnectResponsePublicationUsingImage %s',
-        async (responseChannel) => {
+        async (_title, responseChannel) => {
             launch('shouldConnectResponsePublicationUsingImage');
             const server = connect(driver2);
             const client = connect(driver1);
@@ -575,18 +581,36 @@ describe('ResponseChannelsTest', () => {
 
     it.each([
         [
+            'aeron:udp?endpoint=localhost:8282 aeron:udp?endpoint=localhost:8282|control-mode=response',
             `aeron:udp?endpoint=localhost:${PORT_8282}`,
             `aeron:udp?endpoint=localhost:${PORT_8282}|control-mode=response`,
         ],
-        [`aeron:udp?control=localhost:${PORT_8282}`, `aeron:udp?control=localhost:${PORT_8282}|control-mode=response`],
-        [`aeron:udp?control=localhost:${PORT_8282}`, `aeron:udp?control-mode=response|control=localhost:${PORT_8282}`],
         [
+            'aeron:udp?control=localhost:8282 aeron:udp?control=localhost:8282|control-mode=response',
+            `aeron:udp?control=localhost:${PORT_8282}`,
+            `aeron:udp?control=localhost:${PORT_8282}|control-mode=response`,
+        ],
+        [
+            'aeron:udp?control=localhost:8282 aeron:udp?control-mode=response|control=localhost:8282',
+            `aeron:udp?control=localhost:${PORT_8282}`,
+            `aeron:udp?control-mode=response|control=localhost:${PORT_8282}`,
+        ],
+        [
+            'aeron:udp?endpoint=localhost:5555|control-mode=response aeron:udp?endpoint=localhost:5555',
             `aeron:udp?endpoint=localhost:${PORT_5555}|control-mode=response`,
             `aeron:udp?endpoint=localhost:${PORT_5555}`,
         ],
-        [`aeron:udp?control=localhost:${PORT_5555}|control-mode=response`, `aeron:udp?control=localhost:${PORT_5555}`],
-        [`aeron:udp?control-mode=response|control=localhost:${PORT_5555}`, `aeron:udp?control=localhost:${PORT_5555}`],
-    ])('shouldRejectSubscriptionIfResponseConfigurationDoesNotMatch %s %s', (channel1, channel2) => {
+        [
+            'aeron:udp?control=localhost:5555|control-mode=response aeron:udp?control=localhost:5555',
+            `aeron:udp?control=localhost:${PORT_5555}|control-mode=response`,
+            `aeron:udp?control=localhost:${PORT_5555}`,
+        ],
+        [
+            'aeron:udp?control-mode=response|control=localhost:5555 aeron:udp?control=localhost:5555',
+            `aeron:udp?control-mode=response|control=localhost:${PORT_5555}`,
+            `aeron:udp?control=localhost:${PORT_5555}`,
+        ],
+    ])('shouldRejectSubscriptionIfResponseConfigurationDoesNotMatch %s', (_title, channel1, channel2) => {
         launch('responseConfigurationDoesNotMatch');
         const streamId = 42;
         const aeron = connect(driver1);

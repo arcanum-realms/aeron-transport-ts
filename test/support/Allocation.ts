@@ -310,7 +310,8 @@ async function measureAttempts(
 
 /**
  * Runs the loop and expects it to allocate at most `heapNumbers` heap numbers per iteration: when 0, at most one minor
- * collection, and in one attempt no collection and a young generation that grew by no more than `maxYoungGrowth`. Otherwise the iteration count is doubled until the control loop (one heap number per
+ * collection, and in one attempt no collection and a young generation that grew by no more than `maxYoungGrowth`. An attempt that did not run optimised counts for
+ * neither and is repeated (see measureOptimized). Otherwise the iteration count is doubled until the control loop (one heap number per
  * iteration) causes at least 16 minor collections, so that the comparison has resolution, and the loop must cause no
  * more than `heapNumbers` times the control's collections, plus a slack of max(2, control / 8). The loop is measured
  * up to 6 times and the minimum is asserted (see measureAttempts); the control is measured once.

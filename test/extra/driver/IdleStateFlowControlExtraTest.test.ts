@@ -75,6 +75,23 @@ describe('IdleStateFlowControlExtraTest', () => {
         }
     });
 
+    it('onIdleOfAUserSeesTheEndOfTheStreamRegression', () => {
+        calls.length = 0;
+        const rig = new SenderRig({ publicationFlowControl: { ...methodsOf(custom), onIdle: record } as FlowControl });
+        try {
+            rig.sender.doWork();
+            expect(calls.at(-1)![3]).toBe(0);
+            // the last reference is gone with everything sent: the publication is at the end of its stream
+            rig.publication.decRef();
+            rig.sender.doWork();
+
+            expect(calls.at(-1)![3]).toBe(1);
+            expect(rig.errors).toEqual([]);
+        } finally {
+            rig.close();
+        }
+    });
+
     it('aStrategyOfAUserAndASubclassThatOverridesOnIdleKeepOnIdle', () => {
         expect(idleStateFlowControl({ onIdle: () => 1 } as unknown as FlowControl)).toBeNull();
         expect(idleStateFlowControl(new Overriding())).toBeNull();

@@ -346,6 +346,19 @@ async function measureAttempts(
 }
 
 /**
+ * Fails a measured function that has no loop in its source: `(n) => body(buffer, n)`. The helper has `run` optimised and
+ * checks that, and knows nothing of a loop in a function that it calls. That one runs in the tier V8 has it in at the time,
+ * where every double that crosses a call is a heap number, until a background compile replaces it: 6 of 160 processes failed.
+ */
+function expectLoopOfItsOwn(run: (iterations: number) => void): void {
+    if (!/\b(?:for|while)\b/.test(Function.prototype.toString.call(run))) {
+        expect.fail(
+            `the measured function has no loop of its own, so that the tier of its loop is not known: ${String(run)}`,
+        );
+    }
+}
+
+/**
  * Runs the loop and expects it to allocate at most `heapNumbers` heap numbers per iteration: when 0, in one attempt
  * no collection and a young generation that grew by no more than `maxYoungGrowth`. An attempt that did not run optimised counts for
  * neither and is repeated (see measureOptimized). Otherwise the iteration count is doubled until the control loop (one heap number per
@@ -358,6 +371,7 @@ export async function expectNoAllocation(
     iterations = ITERATIONS,
     heapNumbers = 0,
 ): Promise<void> {
+    expectLoopOfItsOwn(run);
     if (0 === heapNumbers) {
         const attempts: string[] = [];
         const passed = await measureAttempts(run, iterations, null, MIN_RETAINED_HEAP_GROWTH, attempts);

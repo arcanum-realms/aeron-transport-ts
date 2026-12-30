@@ -111,6 +111,12 @@ describe('AllocationHelperRegression', () => {
         retained = [];
     });
 
+    it('aMeasuredFunctionWithoutALoopOfItsOwnIsRefusedRegression', async () => {
+        // the loop of the callee ran in a lower tier, where a double that crosses a call is a heap number, until V8 replaced it
+        await expect(expectNoAllocation((n) => allocatesNothing(n))).rejects.toThrow(/no loop of its own/);
+        await expect(expectNoAllocation((n) => boxesOneNumber(n), 300_000, 1)).rejects.toThrow(/no loop of its own/);
+    });
+
     it('aLoopThatIsNeverOptimisedFailsAndSaysSoRegression', async () => {
         await expect(expectNoAllocation(neverOptimised, SPOILED_ITERATIONS)).rejects.toThrow(/never ran optimised/);
     });

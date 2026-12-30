@@ -9,15 +9,13 @@ import { LONG_ALLOCATION_CASES } from './LongAllocationCases.js';
 describe('SharedLongAtomicsAllocationExtraTest', () => {
     it.each(LONG_ALLOCATION_CASES)(
         '$name allocates nothing around 2^40 over a SharedArrayBuffer',
-        async ({ prime, body }) => {
+        async ({ prime, loop }) => {
             const buffer = new UnsafeBuffer(SHARED_BACKING.arrayBuffer(256));
             const out = new Int32Array(2);
             prime(buffer);
-            let sink = 0;
-            await expectNoAllocation((n) => {
-                sink = body(buffer, out, n);
-            });
-            expect(Number.isInteger(sink)).toBe(true);
+            const run = loop(buffer, out);
+            await expectNoAllocation(run);
+            expect(Number.isInteger(run(100))).toBe(true);
         },
     );
 });

@@ -33,6 +33,11 @@ try {
 With `ThreadingMode.INVOKER` there is no runner: the application steps the driver itself through
 `driver.sharedAgentInvoker()`. Call `close()` in that mode too, as it releases the sockets of the driver.
 
+## Tests
+
+`npm test` runs every test, and the allocation tests a second time with V8's inlining off (the vitest project
+`no-inlining`): add a new allocation test to its list in `vitest.config.ts`.
+
 ## Golden wire vectors
 
 `test/golden/frames.json` holds datagrams captured from the real Aeron 1.53.3 C driver; `npm test` checks the

@@ -186,7 +186,7 @@ export abstract class AbstractMinMulticastFlowControl implements IdleStateFlowCo
         const timeNs = state[IDLE_TIME_NS] as number;
         let minLimitPosition = Long.MAX_VALUE;
         if (-1 !== this.lastSetupSenderLimit) {
-            // lastSetupSenderLimitAt(timeNs), without a call that takes and returns a double
+            // Java's lastSetupSenderLimit(timeNs), without a call that takes and returns a double
             if (this.timeOfLastSetupNs + this._receiverTimeoutNs - timeNs < 0) {
                 this.lastSetupSenderLimit = -1;
             } else {
@@ -283,7 +283,16 @@ export abstract class AbstractMinMulticastFlowControl implements IdleStateFlowCo
         const lastPositionPlusWindow = position + windowLength;
         const eosFlagged = END_OF_STREAM_FLAG === (flyweight.flags() & END_OF_STREAM_FLAG);
         let isExisting = false;
-        let minPosition = this.lastSetupSenderLimitAt(timeNs);
+        let minPosition = Long.MAX_VALUE;
+        if (-1 !== this.lastSetupSenderLimit) {
+            // Java's lastSetupSenderLimit(timeNs), in the method itself: a call that returns a double and that V8 does not
+            // inline makes a heap number per status message (spec D141)
+            if (this.timeOfLastSetupNs + this._receiverTimeoutNs - timeNs < 0) {
+                this.lastSetupSenderLimit = -1;
+            } else {
+                minPosition = this.lastSetupSenderLimit;
+            }
+        }
 
         const receivers = this.receivers;
         let length = this.receiversLength;
@@ -480,18 +489,6 @@ export abstract class AbstractMinMulticastFlowControl implements IdleStateFlowCo
                 }
             }
         }
-    }
-
-    private lastSetupSenderLimitAt(nowNs: number): number {
-        if (-1 !== this.lastSetupSenderLimit) {
-            if (this.timeOfLastSetupNs + this._receiverTimeoutNs - nowNs < 0) {
-                this.lastSetupSenderLimit = -1;
-            } else {
-                return this.lastSetupSenderLimit;
-            }
-        }
-
-        return Long.MAX_VALUE;
     }
 }
 

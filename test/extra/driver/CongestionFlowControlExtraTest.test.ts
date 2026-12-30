@@ -449,17 +449,22 @@ describe('DelayGeneratorExtraTest', () => {
         expect(Number.isInteger(sink)).toBe(true);
     });
 
-    it('optimalGenerateDelayNsAllocatesNothing', async () => {
-        const optimal = new OptimalMulticastDelayGenerator(60_000_000, 10);
-        let sink = 0;
+    // one delay per gap of a multicast stream, worked out in doubles across the calls of Java's code: without inlining
+    // these are heap numbers, beside a NAK that costs a datagram, so the method keeps Java's shape (spec D127)
+    it.skipIf(undefined !== process.env['AERON_TEST_NO_INLINING'])(
+        'optimalGenerateDelayNsAllocatesNothing',
+        async () => {
+            const optimal = new OptimalMulticastDelayGenerator(60_000_000, 10);
+            let sink = 0;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                sink = (sink + optimal.generateDelayNs() + optimal.retryDelayNs()) & 0xffff;
-            }
-        });
-        expect(Number.isInteger(sink)).toBe(true);
-    });
+            await expectNoAllocation((n) => {
+                for (let i = 0; i < n; i++) {
+                    sink = (sink + optimal.generateDelayNs() + optimal.retryDelayNs()) & 0xffff;
+                }
+            });
+            expect(Number.isInteger(sink)).toBe(true);
+        },
+    );
 
     it('nextDoubleIsUniformInTheUnitInterval', () => {
         const random = ThreadLocalRandom.current();

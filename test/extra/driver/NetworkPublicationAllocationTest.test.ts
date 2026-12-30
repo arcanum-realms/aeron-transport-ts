@@ -12,6 +12,8 @@ import { Configuration } from '../../../src/driver/Configuration.js';
 import { expectNoAllocation } from '../../support/Allocation.js';
 import { SenderRig } from '../../support/SenderRig.js';
 
+// Without inlining the time and the byte counter above 2^31 are heap numbers of the calls that take them (spec D127, D141)
+const NO_INLINING = undefined !== process.env['AERON_TEST_NO_INLINING'];
 const ITERATIONS = 300_000;
 const FRAME = 1024;
 const FRAMES = 40;
@@ -97,7 +99,7 @@ describe('NetworkPublicationAllocationTest', () => {
         expect(heartbeats() - before).toBeGreaterThan(ITERATIONS / 2);
     });
 
-    it('an idle cycle at a large position and time allocates nothing Regression', async () => {
+    it.skipIf(NO_INLINING)('an idle cycle at a large position and time allocates nothing Regression', async () => {
         const termCount = 2 ** 24;
         rig = new SenderRig({ startTermCount: termCount });
         rig.clock.update(2 ** 45);
@@ -115,7 +117,7 @@ describe('NetworkPublicationAllocationTest', () => {
         }, ITERATIONS);
     });
 
-    it('data frames at a large position and time allocate nothing', async () => {
+    it.skipIf(NO_INLINING)('data frames at a large position and time allocate nothing', async () => {
         const termCount = 2 ** 24;
         rig = new SenderRig({ startTermCount: termCount });
         rig.clock.update(2 ** 45);

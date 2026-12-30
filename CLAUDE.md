@@ -21,6 +21,10 @@ Plans: `docs/plans/`. Mapping: [docs/mapping.md](docs/mapping.md).
 `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run fetch:refs`,
 `npm run check:mapping`.
 
+`npm test` includes the vitest project `no-inlining`: the allocation tests again with V8's inlining off, where an
+allocation that otherwise shows in some processes only fails every time (spec D127). Add each new allocation test to its
+list in `vitest.config.ts`.
+
 ## Git
 
 Branches `feature/<topic>` / `bugfix/<topic>` off `main`, merged through pull requests. Commit messages end with the

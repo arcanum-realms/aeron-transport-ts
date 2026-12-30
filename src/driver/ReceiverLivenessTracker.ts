@@ -49,11 +49,10 @@ export class ReceiverLivenessTracker {
 
     /** Port-only: the loop of {@link onIdle}, its time in an array, so that it is no heap number of the call. */
     public removeUpTo(threshold: Float64Array): void {
-        const timeoutThresholdNs = threshold[0] as number;
         const iterator = this.lastSmTimestampNsByReceiverIdMap.entrySet().iterator();
         while (iterator.hasNext()) {
             iterator.next();
-            if (iterator.getLongValue() <= timeoutThresholdNs) {
+            if (iterator.isValueAtMost(threshold)) {
                 iterator.remove();
             }
         }

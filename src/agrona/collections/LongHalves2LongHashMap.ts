@@ -1163,6 +1163,18 @@ export class LongHalves2LongHashMapEntryIterator extends AbstractIterator implem
     }
 
     /**
+     * Port-only (spec D141): `getLongValue() <= threshold[0]` with no `double` passed or returned. A value above the small
+     * integers is a heap number of 16 bytes wherever V8 does not inline the getter that returns it, and the liveness check
+     * of a publication compares one time per receiver in every idle cycle of the sender.
+     *
+     * @param threshold holds the value to compare with at 0.
+     * @returns true if the value of the current entry is at most the threshold.
+     */
+    public isValueAtMost(threshold: Float64Array): boolean {
+        return this.map._values[this.keyPosition()]! <= threshold[0]!;
+    }
+
+    /**
      * Set the value of the entry.
      *
      * @param value to be set.

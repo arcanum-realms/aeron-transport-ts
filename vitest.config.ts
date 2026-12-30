@@ -89,6 +89,7 @@ export const NOT_IN_NO_INLINING: Readonly<Record<string, string>> = {
     'test/extra/client/logbuffer/LogBufferLargePositionAllocationTest.test.ts':
         'its cases pass a `long`, a `double` or a `float` above the small integers straight to or from a call, a heap number by nature (spec D127)',
     'test/extra/driver/MulticastFlowControlInliningRegression.test.ts': 'turns the inlining off itself',
+    'test/extra/driver/ReceiverLivenessTrackerInliningRegression.test.ts': 'turns the inlining off itself',
     'test/extra/driver/ext/LossGeneratorAllocationTest.test.ts':
         '`RandomLossGenerator`, a debug and test tool and no hot path, works in doubles across calls',
     'test/extra/driver/status/DriverStatusExtraTest.test.ts':

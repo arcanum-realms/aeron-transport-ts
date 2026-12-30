@@ -115,7 +115,7 @@ describe('NetworkPublicationAllocationTest', () => {
         }, ITERATIONS);
     });
 
-    it('data frames at a large position and time allocate nothing Regression', async () => {
+    it('data frames at a large position and time allocate nothing', async () => {
         const termCount = 2 ** 24;
         rig = new SenderRig({ startTermCount: termCount });
         rig.clock.update(2 ** 45);

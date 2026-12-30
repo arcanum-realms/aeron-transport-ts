@@ -2,9 +2,7 @@
 // `blockPoll` and `rawPoll`, and `Subscription.poll`, `controlledPoll`, `blockPoll` and `rawPoll`, allocate nothing per
 // fragment in the port's own code, over a log on an ArrayBuffer and over one on a SharedArrayBuffer, across the
 // rotation of the terms and the padding frame at the end of each. Each loop offers one message with a
-// `ConcurrentPublication` (which `PublicationAllocationTest` shows allocates nothing) and polls it. A minor collection
-// happens only after something is allocated, so the test counts the collections over a long loop (see
-// test/support/Allocation.ts). Each case runs twice: from position 0 and from a position of 2^40 (the `LargePosition`
+// `ConcurrentPublication` (which `PublicationAllocationTest` shows allocates nothing) and polls it. See test/support/Allocation.ts for how a long loop is measured. Each case runs twice: from position 0 and from a position of 2^40 (the `LargePosition`
 // cases), where a position is outside V8's 31-bit small integers. There the position `offer` returns is a heap number
 // (V8 boxes a number above 2^31 returned from a call that is not inlined, and `offer` is too large to inline), so the
 // `LargePosition` cases are allowed one heap number per message (issue #82). From position 0 a loop is allowed none,

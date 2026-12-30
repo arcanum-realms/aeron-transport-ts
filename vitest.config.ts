@@ -95,6 +95,8 @@ export const NOT_IN_NO_INLINING: Readonly<Record<string, string>> = {
     'test/extra/driver/status/DriverStatusExtraTest.test.ts':
         'a clock near 2^40 is the argument of `measureAndUpdate`, a heap number by nature (spec D127, D141)',
     'test/extra/support/AllocationHelperRegression.test.ts': 'the test of the helper: its loops allocate on purpose',
+    'test/extra/support/AllocationYoungGenerationRegression.test.ts':
+        'the test of the helper: its loops allocate on purpose',
 };
 
 const common = {

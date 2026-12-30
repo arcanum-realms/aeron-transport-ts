@@ -1,6 +1,6 @@
 // Not in Agrona: get, put and remove of the maps allocate nothing per call, except what a JS `number` forces (see
-// HotPathAllocationTest for the method: the minor collections over a long loop are counted, against a control loop that
-// allocates one heap number per iteration). A map keyed by an int, or by an object, must not allocate; the long keys and
+// HotPathAllocationTest for the method: a long loop is measured, against a control loop that
+// allocates one heap number per iteration where heap numbers are allowed). A map keyed by an int, or by an object, must not allocate; the long keys and
 // values above 2^31 may allocate the heap numbers that V8 boxes when it passes them to a call that is not inlined.
 import { describe, it } from 'vitest';
 import { Hashing } from '../../../src/agrona/collections/Hashing.js';

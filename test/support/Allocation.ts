@@ -1,8 +1,10 @@
-// Allocation checks for the hot path tests (spec 5.3). Over a long loop they count minor collections, since a minor
-// collection happens only after something is allocated, and, where no heap number is allowed, read how much the young
-// generation grew over a run that no collection interrupted, which is all that the loop allocated (a young generation
-// larger than the garbage of a loop hides it from the count: 16 MB holds one heap number for each of 500,000
-// iterations). Used by test/extra/agrona/HotPathAllocationTest and test/extra/client/protocol/FlyweightsHotPathAllocationTest.
+// Allocation checks for the hot path tests (spec 5.3), over a long loop. Where no heap number is allowed, a run must see
+// no collection at all, and the young generation must have grown by no more than the residue of the measurement: what a
+// loop allocates stays there until a collection, and a young generation larger than its garbage hides it from a count of
+// collections (16 MB holds one heap number for each of 500,000 iterations). Where heap numbers are allowed, the bytes
+// allocated are compared with those of a control loop (see measure): not the number of collections, which depends on
+// the size of the young generation. Used by test/extra/agrona/HotPathAllocationTest and
+// test/extra/client/protocol/FlyweightsHotPathAllocationTest among others.
 // V8 boxes a number outside the 32-bit small integers (a long above 2^31, a double) in a heap number whenever it is
 // passed to or returned from a call that is not inlined; no JS code can avoid that, so a loop may be allowed a number
 // of heap numbers per iteration, measured against a control loop that allocates exactly one per iteration.
@@ -75,8 +77,21 @@ function youngBytes(): number {
     return bytes;
 }
 
+type YoungSpaces = { heapSpaceStatistics: { spaceName: string; spaceUsedSize: number }[] };
+
+/** The bytes in the young generation in the statistics of a collection. */
+function youngBytesOf({ heapSpaceStatistics }: YoungSpaces): number {
+    let bytes = 0;
+    for (const { spaceName, spaceUsedSize } of heapSpaceStatistics) {
+        if ('new_space' === spaceName || 'new_large_object_space' === spaceName) {
+            bytes += spaceUsedSize;
+        }
+    }
+    return bytes;
+}
+
 /**
- * The minor collections, the growth of the young generation and of the whole heap while `run(iterations)` runs, after a warm up.
+ * The minor collections, the bytes allocated in the young generation, its growth and of the whole heap while `run(iterations)` runs, after a warm up.
  *
  * The warm up scales with the measured iterations (an eighth of them, between 1,000 and WARM_UP): a caller with few,
  * expensive iterations (fragmented or interleaved reassembly) would otherwise spend more time warming up than
@@ -94,6 +109,7 @@ export async function measure(
     optimized: boolean;
     collections: number;
     allCollections: number;
+    allocated: number;
     youngGrowth: number;
     heapGrowth: number;
     detail: string;
@@ -131,12 +147,24 @@ export async function measure(
     const before = process.memoryUsage().heapUsed;
     const youngBefore = youngBytes();
     const optimizedBefore = isOptimized(run);
+    const profiler = new v8.GCProfiler();
+    profiler.start();
 
     run(iterations);
 
-    const youngGrowth = youngBytes() - youngBefore;
+    const youngAfter = youngBytes();
+    const youngGrowth = youngAfter - youngBefore;
     const heapGrowth = process.memoryUsage().heapUsed - before;
     const optimized = optimizedBefore && isOptimized(run);
+    // what was allocated before each collection and after the last one: unlike the number of collections, this does not
+    // depend on the size of the young generation, which V8 changes between two measurements
+    let allocated = 0;
+    let youngLast = youngBefore;
+    for (const { beforeGC, afterGC } of profiler.stop().statistics) {
+        allocated += youngBytesOf(beforeGC) - youngLast;
+        youngLast = youngBytesOf(afterGC);
+    }
+    allocated += youngAfter - youngLast;
     await new Promise((resolve) => setImmediate(resolve));
     const kinds = observer.takeRecords().map((e) => (e as unknown as Collection).detail?.kind);
     const collections = kinds.filter((kind) => kind === constants.NODE_PERFORMANCE_GC_MINOR).length;
@@ -148,7 +176,7 @@ export async function measure(
     // the optimization status (a %GetOptimizationStatus bit field) after the forced compile and after the measured run,
     // so that a failure under load says which tier the loop ran in (issue #46)
     const detail = `status 0x${statusAfterCompile.toString(16)}/0x${optimizationStatus(run).toString(16)}, settle ${settleRounds}`;
-    return { optimized, collections, allCollections, youngGrowth, heapGrowth, detail };
+    return { optimized, collections, allCollections, allocated, youngGrowth, heapGrowth, detail };
 }
 
 let boxed = 0;
@@ -238,6 +266,8 @@ async function measureOptimized(
 
 const MAX_CALIBRATED_ITERATIONS = 32_000_000;
 const MIN_CONTROL_COLLECTIONS = 16;
+/** What a loop may allocate beside its heap numbers, as a part of the control's bytes (a rotation of the log makes a few). */
+const CONTROL_SLACK = 1 / 8;
 export const MAX_ATTEMPTS = 6;
 
 /**
@@ -261,12 +291,14 @@ function maxYoungGrowth(iterations: number): number {
 const MIN_RETAINED_HEAP_GROWTH = 4 * 1024 * 1024;
 
 /**
- * Measures `run(n)` up to MAX_ATTEMPTS times, stopping at the first measurement that passes, and returns whether one did
- * and the minimum collection count seen.
+ * Measures `run(n)` up to MAX_ATTEMPTS times, stopping at the first measurement that passes, and returns whether one did.
  *
- * An attempt passes with at most `bound` minor collections. With a `bound` of at most 1 (no heap number is allowed) it
- * must also have had no collection at all and have grown the heap by no more than `maxYoungGrowth`: the count alone does
- * not see garbage that fits in the young generation, and a collection hides how much there was.
+ * With `maxAllocated` (heap numbers are allowed) an attempt passes when it allocated at most that many bytes. Never the
+ * number of collections: V8 halves the young generation at a full collection after a slow phase, and a loop whose garbage all
+ * dies does not grow it again, so that the same garbage is then twice the collections of the control, on every attempt.
+ * Without it (no heap number is allowed) an attempt must have had no collection at all and have grown the heap by no more
+ * than `maxYoungGrowth`: the count alone does not see garbage that fits in the young generation, and a collection hides how
+ * much there was.
  *
  * Why one passing attempt is enough: what is measured is the loop's own garbage plus noise from outside it (a scavenge
  * triggered by vitest's worker RPC, the observer's own delivery, the gaps around the loop, a loaded host). Noise can only
@@ -274,47 +306,47 @@ const MIN_RETAINED_HEAP_GROWTH = 4 * 1024 * 1024;
  * every attempt, so repeating cannot hide it; the bound itself is not loosened.
  *
  * A loop that RETAINS what it allocates is the exception: once the young generation has grown around the retained
- * objects, a repeat can see fewer or no minor collections. So an attempt over the bound whose heap growth exceeds
+ * objects, a repeat can see fewer or no minor collections. So a failed attempt with collections whose heap growth exceeds
  * `retainedGrowth` (the garbage a clean loop could leave is far below it) is final, and is never repeated.
  */
 async function measureAttempts(
     run: (iterations: number) => void,
     n: number,
-    bound: number,
+    maxAllocated: number | null,
     retainedGrowth: number,
     attempts: string[],
-): Promise<{ passed: boolean; collections: number }> {
-    let minimum = Infinity;
+): Promise<boolean> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        const { collections, allCollections, youngGrowth, heapGrowth, detail } = await measureOptimized(
+        const { collections, allCollections, allocated, youngGrowth, heapGrowth, detail } = await measureOptimized(
             run,
             n,
-            bound <= 1,
+            null === maxAllocated,
             attempts,
         );
         // the detail of every attempt goes into the failure message (issue #42): a flake under load names its numbers
         attempts.push(
-            `#${attempt + 1}: ${collections} collections, heap growth ${heapGrowth} B (young ${youngGrowth} B), ${detail}`,
+            `#${attempt + 1}: ${allocated} B allocated, ${collections} collections, heap growth ${heapGrowth} B (young ${youngGrowth} B), ${detail}`,
         );
-        minimum = Math.min(minimum, collections);
-        if (collections <= bound && (bound > 1 || (0 === allCollections && youngGrowth <= maxYoungGrowth(n)))) {
-            return { passed: true, collections: minimum };
+        if (
+            null === maxAllocated ? 0 === allCollections && youngGrowth <= maxYoungGrowth(n) : allocated <= maxAllocated
+        ) {
+            return true;
         }
-        if (collections > bound && heapGrowth > retainedGrowth) {
+        if (collections > 1 && heapGrowth > retainedGrowth) {
             break;
         }
     }
     attempts.push(`allocation sites: ${await allocationSites(run, n)}`);
-    return { passed: false, collections: minimum };
+    return false;
 }
 
 /**
- * Runs the loop and expects it to allocate at most `heapNumbers` heap numbers per iteration: when 0, at most one minor
- * collection, and in one attempt no collection and a young generation that grew by no more than `maxYoungGrowth`. An attempt that did not run optimised counts for
+ * Runs the loop and expects it to allocate at most `heapNumbers` heap numbers per iteration: when 0, in one attempt
+ * no collection and a young generation that grew by no more than `maxYoungGrowth`. An attempt that did not run optimised counts for
  * neither and is repeated (see measureOptimized). Otherwise the iteration count is doubled until the control loop (one heap number per
- * iteration) causes at least 16 minor collections, so that the comparison has resolution, and the loop must cause no
- * more than `heapNumbers` times the control's collections, plus a slack of max(2, control / 8). The loop is measured
- * up to 6 times and the minimum is asserted (see measureAttempts); the control is measured once.
+ * iteration) causes at least 16 minor collections, so that the comparison has resolution, and the loop must allocate no
+ * more than `heapNumbers` times the control's bytes, plus an eighth of them. The loop is measured up to 6 times and one
+ * must pass (see measureAttempts); the control is measured once.
  */
 export async function expectNoAllocation(
     run: (iterations: number) => void,
@@ -323,38 +355,33 @@ export async function expectNoAllocation(
 ): Promise<void> {
     if (0 === heapNumbers) {
         const attempts: string[] = [];
-        const { passed } = await measureAttempts(run, iterations, 1, MIN_RETAINED_HEAP_GROWTH, attempts);
+        const passed = await measureAttempts(run, iterations, null, MIN_RETAINED_HEAP_GROWTH, attempts);
         expect(
             passed,
-            `allocation over ${iterations} iterations (at most 1 minor collection and, with no collection, ${maxYoungGrowth(iterations)} B of young generation growth); attempts ${attempts.join('; ')}`,
+            `allocation over ${iterations} iterations (no collection and at most ${maxYoungGrowth(iterations)} B of young generation growth); attempts ${attempts.join('; ')}`,
         ).toBe(true);
         return;
     }
 
     let n = iterations;
-    let { collections: controlCollections, heapGrowth: controlGrowth } = await measureOptimized(control, n, false, []);
-    while (controlCollections < MIN_CONTROL_COLLECTIONS && n < MAX_CALIBRATED_ITERATIONS) {
+    let measured = await measureOptimized(control, n, false, []);
+    while (measured.collections < MIN_CONTROL_COLLECTIONS && n < MAX_CALIBRATED_ITERATIONS) {
         n = Math.min(n * 2, MAX_CALIBRATED_ITERATIONS);
-        ({ collections: controlCollections, heapGrowth: controlGrowth } = await measureOptimized(
-            control,
-            n,
-            false,
-            [],
-        ));
+        measured = await measureOptimized(control, n, false, []);
     }
-    expect(controlCollections, 'minor collections of the control').toBeGreaterThan(0);
+    expect(measured.collections, 'minor collections of the control').toBeGreaterThan(0);
 
-    const bound = heapNumbers * controlCollections + Math.max(2, controlCollections >> 3);
+    const maxAllocated = measured.allocated * (heapNumbers + CONTROL_SLACK);
     const attempts: string[] = [];
-    const { collections } = await measureAttempts(
+    const passed = await measureAttempts(
         run,
         n,
-        bound,
-        Math.max(MIN_RETAINED_HEAP_GROWTH, 2 * controlGrowth),
+        maxAllocated,
+        Math.max(MIN_RETAINED_HEAP_GROWTH, 2 * measured.heapGrowth),
         attempts,
     );
     expect(
-        collections,
-        `minor collections over ${n} iterations (control ${controlCollections}, bound ${bound}); attempts ${attempts.join('; ')}`,
-    ).toBeLessThanOrEqual(bound);
+        passed,
+        `allocation over ${n} iterations (at most ${maxAllocated} B; the control ${measured.allocated} B in ${measured.collections} minor collections); attempts ${attempts.join('; ')}`,
+    ).toBe(true);
 }

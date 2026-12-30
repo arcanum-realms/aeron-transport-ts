@@ -1,8 +1,7 @@
 // Extra tests of T20 (port-only, spec 5.3): `offer` (one buffer, two buffers, vectors, with a reserved value supplier),
 // `tryClaim` + `commit` and `appendPadding` of `ConcurrentPublication` and `ExclusivePublication` allocate nothing per
 // message in the port's own code, over a log on an ArrayBuffer and over one on a SharedArrayBuffer (the log of a real
-// stream, spec D16), unfragmented and fragmented, across the rotation of the terms. A minor collection happens only
-// after something is allocated, so the test counts the collections over a long loop (test/support/Allocation.ts).
+// stream, spec D16), unfragmented and fragmented, across the rotation of the terms. See test/support/Allocation.ts for how a long loop is measured.
 // Each case runs twice: from position 0, and from a position of 2^40 (the `LargePosition` cases), where a position is
 // outside V8's 31-bit small integers. There the position each call returns is a heap number: V8 boxes a number above
 // 2^31 returned from a call that is not inlined, and `offer` is too large to inline into the loop (issue #82). So the

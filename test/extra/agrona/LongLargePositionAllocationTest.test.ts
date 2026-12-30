@@ -1,8 +1,8 @@
 // Not in Agrona: every `long` operation of UnsafeBuffer allocates nothing per call at a value of about 2^40, which is
 // outside V8's 31-bit small integers and would be boxed in a heap number by any call that is not inlined (issue #19).
 // Each case is one operation in a loop, over an ArrayBuffer and a SharedArrayBuffer (spec D16), and the value is read
-// back and summed into a double, so the result of the operation is used. Allocation is counted by minor collections
-// (test/support/Allocation.ts).
+// back and summed into a double, so the result of the operation is used. See test/support/Allocation.ts for how the
+// allocation is measured.
 import { describe, expect, it } from 'vitest';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import { ByteOrder } from '../../../src/agrona/jdk.js';

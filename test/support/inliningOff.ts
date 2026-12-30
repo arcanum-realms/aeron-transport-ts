@@ -56,7 +56,8 @@ export function turnInliningOff(): void {
         run();
         const bytes = youngBytes() - before;
         const optimized = optimizedBefore && isOptimized(run);
-        if (optimized && 0 === profiler.stop().statistics.length) {
+        const collections = profiler.stop().statistics.length; // always stopped: a running one records every collection
+        if (optimized && 0 === collections) {
             allocated = Math.min(allocated, bytes);
             qualifying++;
         }

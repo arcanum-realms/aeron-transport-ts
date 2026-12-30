@@ -273,6 +273,11 @@ export const MAX_ATTEMPTS = 6;
 /**
  * An eighth of a heap number: a loop that allocates a number in only some of its iterations is seen too. Loops that
  * allocate nothing measured below 1.8 bytes per iteration.
+ *
+ * What still passes, with the residue below: a number in one of 10 iterations at every count, in one of 3 at 30,000
+ * iterations (in one of 5 it is seen at 500,000), and a single array of 1 MB in 500,000 iterations. Only the young
+ * generation is counted: what V8 puts straight into the old generation is not seen. A loop that may do either needs a
+ * test of its own.
  */
 const MAX_BYTES_PER_ITERATION = 2;
 /**

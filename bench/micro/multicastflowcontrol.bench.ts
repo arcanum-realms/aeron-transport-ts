@@ -3,7 +3,9 @@
 // figure does not depend on the count: the rows show that), and the sender's work on a manual MDC publication with 1, 4
 // and 16 destinations: the destination timeout and re-resolution check (`ControlTransportPoller.checkForReResolutions`,
 // which `Sender.doWork` runs every `reResolutionCheckInterval`) and `Sender.doWork` sending a data frame to every
-// destination. The receiver ids are `(0, n)`, the positions and times stay below 2^30 and so are small integers, and
+// destination. `onIdle` is timed as `NetworkPublication` calls it: a strategy of the driver through `onIdleState` over the
+// state array (spec D141), and through `onIdle` where there is none, as in a base of the gate from before it. The
+// receiver ids are `(0, n)`, the positions and times stay below 2^30 and so are small integers, and
 // the socket of the sender is a sink.
 import type { Socket } from 'node:dgram';
 import { UnsafeBuffer } from '../../src/agrona/concurrent/UnsafeBuffer.js';
@@ -32,6 +34,15 @@ const DESTINATION_COUNTS = [1, 4, 16];
 const FRAME = 1024;
 const FRAMES = 40;
 const DESTINATION_REGISTRATION_ID = 1000;
+
+// Imported so that this file also loads against a base of the gate that has no such module: the gate runs the
+// candidate's benches against the base's `src/`, and a static import would leave every row of this file without a base.
+const idleStateModule = await import('../../src/driver/IdleStateFlowControl.js').catch((error: unknown) => {
+    if ('ERR_MODULE_NOT_FOUND' !== (error as { code?: string }).code) {
+        throw error;
+    }
+    return null;
+});
 
 interface Strategy {
     name: string;
@@ -109,18 +120,47 @@ function statusMessageBench(strategy: Strategy, receivers: number): SyncBench {
 }
 
 function idleBench(strategy: Strategy, receivers: number): SyncBench {
+    const name = `Flow control ${strategy.name}: onIdle, ${receivers} receivers`;
     let flowControl: FlowControl;
     let limit = 0;
+    const teardown = (): void => flowControl.close();
+    if (null === idleStateModule) {
+        return {
+            name,
+            opsPerSample: OPS_PER_SAMPLE,
+            setup: () => {
+                ({ flowControl } = newTracking(strategy, receivers));
+            },
+            op: (i) => {
+                limit = flowControl.onIdle(i & 0xffff, limit & 0xffff, 0, false);
+            },
+            teardown,
+        };
+    }
+
+    const { IDLE_SENDER_LIMIT, IDLE_SENDER_POSITION, IDLE_STATE_LENGTH, IDLE_TIME_NS, idleStateFlowControl } =
+        idleStateModule;
+    const state = new Float64Array(IDLE_STATE_LENGTH);
+    let idleState: ReturnType<typeof idleStateFlowControl> = null;
     return {
-        name: `Flow control ${strategy.name}: onIdle, ${receivers} receivers`,
+        name,
         opsPerSample: OPS_PER_SAMPLE,
         setup: () => {
             ({ flowControl } = newTracking(strategy, receivers));
+            idleState = idleStateFlowControl(flowControl);
         },
         op: (i) => {
-            limit = flowControl.onIdle(i & 0xffff, limit & 0xffff, 0, false);
+            if (null !== idleState) {
+                state[IDLE_TIME_NS] = i & 0xffff;
+                state[IDLE_SENDER_LIMIT] = limit & 0xffff;
+                state[IDLE_SENDER_POSITION] = 0;
+                idleState.onIdleState(state, false);
+                limit = state[IDLE_SENDER_LIMIT] as number;
+            } else {
+                limit = flowControl.onIdle(i & 0xffff, limit & 0xffff, 0, false);
+            }
         },
-        teardown: () => flowControl.close(),
+        teardown,
     };
 }
 

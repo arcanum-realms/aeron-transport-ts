@@ -68,7 +68,7 @@ export const NO_INLINING_TESTS: readonly string[] = [
 /** The allocation tests that the project `no-inlining` does not run, each with the reason. */
 export const NOT_IN_NO_INLINING: Readonly<Record<string, string>> = {
     'test/agrona/collections/Int2ObjectHashMapNotAvoidingAllocationTest.test.ts':
-        'a port of a Java test that asserts no allocation: the name only',
+        'does not check allocation: a port of a Java test that has the name only',
     'test/extra/BoxedPositionRegression.test.ts': 'turns the inlining off itself',
     'test/extra/agrona/ConcurrentSupportExtraTest.test.ts':
         '`nanoTime()` of the system epoch clock returns a `number` above 2^31, allocation-free only where inlined (spec D17)',
@@ -81,7 +81,7 @@ export const NOT_IN_NO_INLINING: Readonly<Record<string, string>> = {
     'test/extra/agrona/concurrent/SharedLongAtomicsAllocationExtraTest.test.ts':
         'its cases pass a `long`, a `double` or a `float` above the small integers straight to or from a call, a heap number by nature (spec D127)',
     'test/extra/agrona/concurrent/ringbuffer/RingBufferHotPathAllocationTest.test.ts':
-        'did not finish in 55 s with inlining off',
+        'takes 9 minutes with inlining off (measured: 559 s on node 25, load 15), and its 10 `LargePosition` cases are heap numbers by nature (spec D127)',
     'test/extra/agrona/concurrent/status/CountersLargePositionAllocationTest.test.ts':
         'its cases pass a `long`, a `double` or a `float` above the small integers straight to or from a call, a heap number by nature (spec D127)',
     'test/extra/client/ImageAllocationTest.test.ts': 'passes with inlining off, but takes 100 s more',

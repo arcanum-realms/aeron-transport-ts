@@ -12,11 +12,12 @@ import { Configuration } from '../../../src/driver/Configuration.js';
 import { expectNoAllocation } from '../../support/Allocation.js';
 import { SenderRig } from '../../support/SenderRig.js';
 
-// Without inlining the time and the byte counter above 2^31 are heap numbers of the calls that take them (spec D127,
-// D141): on node 22 one per idle cycle and two per data frame, from node 25 one more of each
+// Without inlining, at a large position and time (spec D127, D141): a data frame makes two heap numbers of the byte
+// counter, its read and its new value, on every version, and from node 25 one more of the sender's time. An idle cycle
+// makes none on node 22 and, from node 25, the one of the time.
 const NO_INLINING = undefined !== process.env['AERON_TEST_NO_INLINING'];
 const ONE_MORE = Number(process.versions.node.split('.')[0]) > 22 ? 1 : 0;
-const IDLE_HEAP_NUMBERS = NO_INLINING ? 1 + ONE_MORE : 0;
+const IDLE_HEAP_NUMBERS = NO_INLINING ? ONE_MORE : 0;
 const DATA_HEAP_NUMBERS = NO_INLINING ? 2 + ONE_MORE : 0;
 const ITERATIONS = 300_000;
 const FRAME = 1024;

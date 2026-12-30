@@ -6,12 +6,16 @@ const FLAG = '--max-inlined-bytecode-size-cumulative=0';
 
 /** Calls of the check: the young generation holds their heap numbers without a collection. */
 const CALLS = 5_000;
+/** The runs that count, of at most MAX_RUNS. */
+const QUALIFYING_RUNS = 5;
+const MAX_RUNS = 30;
 
 export function turnInliningOff(): void {
     v8.setFlagsFromString(FLAG);
     v8.setFlagsFromString('--allow-natives-syntax');
     const prepare = new Function('f', '%PrepareFunctionForOptimization(f);') as (f: unknown) => void;
     const optimize = new Function('f', '%OptimizeFunctionOnNextCall(f);') as (f: unknown) => void;
+    const isOptimized = new Function('f', 'return %ActiveTierIsTurbofan(f);') as (f: unknown) => boolean;
 
     const sum = new Float64Array(1);
     // far more than the bytecode that V8 inlines whatever the budget (some tens of bytes), and a double as its result
@@ -41,12 +45,26 @@ export function turnInliningOff(): void {
     run();
     optimize(run);
     run();
-    // the most of a few runs: a collection in one of them would hide what it allocated
-    let allocated = 0;
-    for (let i = 0; i < 5; i++) {
+    // A run counts if it ran optimised, before and after (a lower tier boxes whatever the flag says), and no collection
+    // happened in it (which would hide what it allocated). The least of them: what a run allocates at all times.
+    let allocated = Infinity;
+    for (let i = 0, qualifying = 0; i < MAX_RUNS && qualifying < QUALIFYING_RUNS; i++) {
+        const profiler = new v8.GCProfiler();
+        profiler.start();
+        const optimizedBefore = isOptimized(run);
         const before = youngBytes();
         run();
-        allocated = Math.max(allocated, youngBytes() - before);
+        const bytes = youngBytes() - before;
+        const optimized = optimizedBefore && isOptimized(run);
+        if (optimized && 0 === profiler.stop().statistics.length) {
+            allocated = Math.min(allocated, bytes);
+            qualifying++;
+        }
+    }
+    if (Infinity === allocated) {
+        throw new Error(
+            `cannot tell whether inlining is off: none of ${MAX_RUNS} runs ran optimised without a collection on ${process.version}`,
+        );
     }
     // a heap number per call is 16 bytes; none where the function is inlined
     if (allocated < CALLS * 8) {

@@ -103,6 +103,18 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
         },
     },
     {
+        name: 'getLongHalves',
+        prime: (b) => b.putLongVolatileHalves(INDEX, 5, 256),
+        body: (b, o, n) => {
+            let acc = 0;
+            for (let i = 0; i < n; i++) {
+                b.getLongHalves(INDEX, o);
+                acc = (acc + o[0]! + o[1]!) | 0;
+            }
+            return acc;
+        },
+    },
+    {
         name: 'putLongVolatileHalves',
         prime: () => {},
         body: (b, _o, n) => {

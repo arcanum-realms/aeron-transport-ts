@@ -115,6 +115,35 @@ describe('NetworkPublicationAllocationTest', () => {
         }, ITERATIONS);
     });
 
+    it('data frames at a large position and time allocate nothing Regression', async () => {
+        const termCount = 2 ** 24;
+        rig = new SenderRig({ startTermCount: termCount });
+        rig.clock.update(2 ** 45);
+        rig.sender.onStart();
+        rig.sender.doWork();
+        rig.sendStatusMessageAt((rig.initialTermId + termCount) | 0, 0, 32768);
+        for (let i = 0; i < FRAMES; i++) {
+            rig.producer.offer(new Uint8Array(992));
+        }
+        sink = new SinkSocket();
+        rig.endpoint.sendDatagramChannel = sink as unknown as Socket;
+        const start = termCount * rig.termLength;
+        rig.senderLimit.set(start + FRAMES * FRAME);
+        const sender = rig.sender;
+        const position = rig.senderPosition;
+
+        await expectNoAllocation((n) => {
+            for (let i = 0; i < n; i++) {
+                if (0 === i % FRAMES) {
+                    position.set(start);
+                }
+                sender.doWork();
+            }
+        }, ITERATIONS);
+
+        expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
+    });
+
     it('a retransmit allocates nothing', async () => {
         const end = newRig();
         void end;

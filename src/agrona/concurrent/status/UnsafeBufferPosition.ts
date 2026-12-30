@@ -93,10 +93,7 @@ export class UnsafeBufferPosition extends Position {
     }
 
     public override getHalves(out: Int32Array): void {
-        const buffer = this.buffer;
-        const offset = this.counterOffset;
-        out[0] = buffer.getInt(offset);
-        out[1] = buffer.getInt(offset + 4);
+        this.buffer.getLongHalves(this.counterOffset, out);
     }
 
     public override addRelease(delta: number): void {

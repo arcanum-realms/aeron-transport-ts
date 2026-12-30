@@ -488,6 +488,26 @@ export class UnsafeBuffer extends AbstractMutableDirectBuffer implements AtomicB
     }
 
     /**
+     * Port-only (spec D137): the 64-bit word at `index` as an `int` pair, with plain memory semantics as {@link getLong}:
+     * for the thread that is the only writer of the word. Any other reader needs {@link getLongVolatileHalves}, as the two
+     * halves are two loads. One bounds check and two reads in one small body, so that V8 inlines it with its neighbours:
+     * two calls of `getInt` cost 240 bytecode bytes of the inlining budget, and `Position.getHalves` stayed a call.
+     *
+     * @param index of the `long`.
+     * @param out   receives the low half at 0 and the high half at 1.
+     */
+    public getLongHalves(index: number, out: Int32Array): void {
+        if (index < 0 || index > this._capacity - 8) {
+            this.boundsCheck0(index, SIZE_OF_LONG);
+        }
+
+        const offset = this._addressOffset + index;
+        const view = this._dataView;
+        out[0] = view.getInt32(offset, true);
+        out[1] = view.getInt32(offset + 4, true);
+    }
+
+    /**
      * Port-only (spec D16): stores the 64-bit word at `index` from its two `int` halves, volatile. Allocates nothing.
      *
      * @param index of the `long`.

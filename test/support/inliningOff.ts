@@ -16,6 +16,7 @@ export function turnInliningOff(): void {
     const prepare = new Function('f', '%PrepareFunctionForOptimization(f);') as (f: unknown) => void;
     const optimize = new Function('f', '%OptimizeFunctionOnNextCall(f);') as (f: unknown) => void;
     const isOptimized = new Function('f', 'return %ActiveTierIsTurbofan(f);') as (f: unknown) => boolean;
+    const awaitCompiler = new Function('%FinalizeOptimization();') as () => void;
 
     const sum = new Float64Array(1);
     // far more than the bytecode that V8 inlines whatever the budget (some tens of bytes), and a double as its result
@@ -43,12 +44,17 @@ export function turnInliningOff(): void {
     prepare(run);
     run();
     run();
-    optimize(run);
-    run();
     // A run counts if it ran optimised, before and after (a lower tier boxes whatever the flag says), and no collection
     // happened in it (which would hide what it allocated). The least of them: what a run allocates at all times.
     let allocated = Infinity;
     for (let i = 0, qualifying = 0; i < MAX_RUNS && qualifying < QUALIFYING_RUNS; i++) {
+        if (!isOptimized(run)) {
+            // V8 ignores the request while a compile of its own is under way, which on a loaded host outlasts all runs
+            awaitCompiler();
+            prepare(run);
+            optimize(run);
+            run();
+        }
         const profiler = new v8.GCProfiler();
         profiler.start();
         const optimizedBefore = isOptimized(run);

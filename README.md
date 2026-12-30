@@ -35,8 +35,9 @@ With `ThreadingMode.INVOKER` there is no runner: the application steps the drive
 
 ## Tests
 
-`npm test` runs every test, and the allocation tests a second time with V8's inlining off (the vitest project
-`no-inlining`): add a new allocation test to its list in `vitest.config.ts`.
+`npm test` runs every test, and a selected list of allocation tests a second time with V8's inlining off (the vitest
+project `no-inlining`). Left out, each with its reason in `vitest.config.ts`: tests of `long` and `double` values passed
+straight to or from a call, the tests that turn the inlining off themselves and the slow ones.
 
 ## Golden wire vectors
 

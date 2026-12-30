@@ -2,7 +2,6 @@
 // `processStatusMessage` took its first minimum from a method that returned a double. When V8's inlining budget was used up
 // before that call, which differs from process to process, each status message made a heap number of 16 bytes. A budget of 0
 // makes every process that case. The flag is for the whole process, so these tests have a file of their own.
-import v8 from 'node:v8';
 import { describe, expect, it } from 'vitest';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import { CountersManager } from '../../../src/agrona/concurrent/status/CountersManager.js';
@@ -13,8 +12,9 @@ import { MediaDriver } from '../../../src/driver/MediaDriver.js';
 import { MinMulticastFlowControl } from '../../../src/driver/MinMulticastFlowControl.js';
 import { TaggedMulticastFlowControl } from '../../../src/driver/TaggedMulticastFlowControl.js';
 import { expectNoAllocation } from '../../support/Allocation.js';
+import { turnInliningOff } from '../../support/inliningOff.js';
 
-v8.setFlagsFromString('--max-inlined-bytecode-size-cumulative=0');
+turnInliningOff();
 
 const COUNTERS_LENGTH = 16 * 1024;
 const RECEIVERS = 8;

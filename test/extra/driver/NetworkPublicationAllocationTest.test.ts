@@ -12,8 +12,12 @@ import { Configuration } from '../../../src/driver/Configuration.js';
 import { expectNoAllocation } from '../../support/Allocation.js';
 import { SenderRig } from '../../support/SenderRig.js';
 
-// Without inlining the time and the byte counter above 2^31 are heap numbers of the calls that take them (spec D127, D141)
+// Without inlining the time and the byte counter above 2^31 are heap numbers of the calls that take them (spec D127,
+// D141): on node 22 one per idle cycle and two per data frame, from node 25 one more of each
 const NO_INLINING = undefined !== process.env['AERON_TEST_NO_INLINING'];
+const ONE_MORE = Number(process.versions.node.split('.')[0]) > 22 ? 1 : 0;
+const IDLE_HEAP_NUMBERS = NO_INLINING ? 1 + ONE_MORE : 0;
+const DATA_HEAP_NUMBERS = NO_INLINING ? 2 + ONE_MORE : 0;
 const ITERATIONS = 300_000;
 const FRAME = 1024;
 const FRAMES = 40;
@@ -99,7 +103,7 @@ describe('NetworkPublicationAllocationTest', () => {
         expect(heartbeats() - before).toBeGreaterThan(ITERATIONS / 2);
     });
 
-    it.skipIf(NO_INLINING)('an idle cycle at a large position and time allocates nothing Regression', async () => {
+    it('an idle cycle at a large position and time allocates nothing Regression', async () => {
         const termCount = 2 ** 24;
         rig = new SenderRig({ startTermCount: termCount });
         rig.clock.update(2 ** 45);
@@ -110,14 +114,18 @@ describe('NetworkPublicationAllocationTest', () => {
         rig.endpoint.sendDatagramChannel = sink as unknown as Socket;
         const sender = rig.sender;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                sender.doWork();
-            }
-        }, ITERATIONS);
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    sender.doWork();
+                }
+            },
+            ITERATIONS,
+            IDLE_HEAP_NUMBERS,
+        );
     });
 
-    it.skipIf(NO_INLINING)('data frames at a large position and time allocate nothing', async () => {
+    it('data frames at a large position and time allocate nothing', async () => {
         const termCount = 2 ** 24;
         rig = new SenderRig({ startTermCount: termCount });
         rig.clock.update(2 ** 45);
@@ -134,14 +142,18 @@ describe('NetworkPublicationAllocationTest', () => {
         const sender = rig.sender;
         const position = rig.senderPosition;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                if (0 === i % FRAMES) {
-                    position.set(start);
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    if (0 === i % FRAMES) {
+                        position.set(start);
+                    }
+                    sender.doWork();
                 }
-                sender.doWork();
-            }
-        }, ITERATIONS);
+            },
+            ITERATIONS,
+            DATA_HEAP_NUMBERS,
+        );
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
     });

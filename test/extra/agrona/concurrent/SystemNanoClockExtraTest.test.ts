@@ -1,10 +1,9 @@
 // Port-only (spec D5): `SystemNanoClock` has no cap. It saturated at 2^53 - 1 ns, about 104 days after the load, and
-// time stood still from then on. `performance.now` is stubbed and the module loaded anew, so that its baseline is the
-// stubbed value.
-import { performance } from 'node:perf_hooks';
+// time stood still from then on. `process.hrtime.bigint` is stubbed and the module loaded anew, so that its baseline is
+// the stubbed value.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const LOAD_MS = 5000;
+const LOAD_NS = 5_000_000_000n;
 
 describe('SystemNanoClockExtraTest', () => {
     afterEach(() => {
@@ -14,10 +13,10 @@ describe('SystemNanoClockExtraTest', () => {
 
     it('nanoTimeKeepsRunningPast2To53Regression', async () => {
         vi.resetModules();
-        const now = vi.spyOn(performance, 'now').mockReturnValue(LOAD_MS);
+        const now = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(LOAD_NS);
         const { SystemNanoClock } = await import('../../../../src/agrona/concurrent/SystemNanoClock.js');
         const read = (elapsedMs: number): number => {
-            now.mockReturnValue(LOAD_MS + elapsedMs);
+            now.mockReturnValue(LOAD_NS + BigInt(elapsedMs) * 1_000_000n);
             return SystemNanoClock.INSTANCE.nanoTime();
         };
 

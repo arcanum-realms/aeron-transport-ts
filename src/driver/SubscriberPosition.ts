@@ -25,7 +25,7 @@ import type { SubscriptionLink } from './SubscriptionLink.js';
  * A subscription's position on a {@link Subscribable}: the link of the subscription, what it subscribes to and the
  * counter that holds how far it has consumed.
  *
- * @internal package-private in Java
+ * Package-private in Java. Public declarations name it, so it stays in them.
  */
 export class SubscriberPosition {
     private readonly subscriptionLink: SubscriptionLink;

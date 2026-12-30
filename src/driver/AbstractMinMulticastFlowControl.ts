@@ -30,6 +30,13 @@ import { type ErrorFlyweight } from '../client/protocol/ErrorFlyweight.js';
 import { type SetupFlyweight } from '../client/protocol/SetupFlyweight.js';
 import { StatusMessageFlyweight } from '../client/protocol/StatusMessageFlyweight.js';
 import { FlowControl } from './FlowControl.js';
+import {
+    IDLE_SENDER_LIMIT,
+    IDLE_SENDER_POSITION,
+    IDLE_STATE_LENGTH,
+    IDLE_TIME_NS,
+    type IdleStateFlowControl,
+} from './IdleStateFlowControl.js';
 import { type InetSocketAddress } from './jdkNet.js';
 import { type UdpChannel } from './media/UdpChannel.js';
 import type { MediaDriver } from './MediaDriver.js';
@@ -51,7 +58,7 @@ const TWO_POW_32 = 4294967296;
  * removal moves the last receiver into the freed slot and lowers the count. The receiver ids are `(high, low)` halves
  * (spec D14), compared as `int`s.
  */
-export abstract class AbstractMinMulticastFlowControl implements FlowControl {
+export abstract class AbstractMinMulticastFlowControl implements IdleStateFlowControl {
     private readonly isGroupTagAware: boolean;
     private _hasRequiredReceivers: boolean = false;
     private _groupMinSize: number = 0;
@@ -60,6 +67,7 @@ export abstract class AbstractMinMulticastFlowControl implements FlowControl {
     private _groupTagLow: number = 0;
     private _receiverTimeoutNs: number = 0;
     private receivers: Receiver[] = [];
+    private readonly idleState = new Float64Array(IDLE_STATE_LENGTH);
     private receiversLength: number = 0;
     private channel: string = '';
     private receiverCount: AtomicCounter | null = null;
@@ -163,8 +171,28 @@ export abstract class AbstractMinMulticastFlowControl implements FlowControl {
     /**
      * {@inheritDoc}
      */
-    public onIdle(timeNs: number, senderLimit: number, _senderPosition: number, _isEos: boolean): number {
-        let minLimitPosition = this.lastSetupSenderLimitAt(timeNs);
+    public onIdle(timeNs: number, senderLimit: number, senderPosition: number, isEos: boolean): number {
+        const state = this.idleState;
+        state[IDLE_TIME_NS] = timeNs;
+        state[IDLE_SENDER_LIMIT] = senderLimit;
+        state[IDLE_SENDER_POSITION] = senderPosition;
+        this.onIdleState(state, isEos);
+
+        return state[IDLE_SENDER_LIMIT];
+    }
+
+    /** Port-only: the body of Java's `onIdle`, over the state array. */
+    public onIdleState(state: Float64Array, _isEos: boolean): void {
+        const timeNs = state[IDLE_TIME_NS] as number;
+        let minLimitPosition = Long.MAX_VALUE;
+        if (-1 !== this.lastSetupSenderLimit) {
+            // Java's lastSetupSenderLimit(timeNs), without a call that takes and returns a double
+            if (this.timeOfLastSetupNs + this._receiverTimeoutNs - timeNs < 0) {
+                this.lastSetupSenderLimit = -1;
+            } else {
+                minLimitPosition = this.lastSetupSenderLimit;
+            }
+        }
         let removed = 0;
         const receivers = this.receivers;
         const length = this.receiversLength;
@@ -192,7 +220,9 @@ export abstract class AbstractMinMulticastFlowControl implements FlowControl {
             (this.receiverCount as AtomicCounter).setRelease(newLength);
         }
 
-        return newLength < this._groupMinSize || 0 === newLength ? senderLimit : minLimitPosition;
+        if (newLength >= this._groupMinSize && 0 !== newLength) {
+            state[IDLE_SENDER_LIMIT] = minLimitPosition;
+        }
     }
 
     /**
@@ -253,7 +283,16 @@ export abstract class AbstractMinMulticastFlowControl implements FlowControl {
         const lastPositionPlusWindow = position + windowLength;
         const eosFlagged = END_OF_STREAM_FLAG === (flyweight.flags() & END_OF_STREAM_FLAG);
         let isExisting = false;
-        let minPosition = this.lastSetupSenderLimitAt(timeNs);
+        let minPosition = Long.MAX_VALUE;
+        if (-1 !== this.lastSetupSenderLimit) {
+            // Java's lastSetupSenderLimit(timeNs), in the method itself: a call that returns a double and that V8 does not
+            // inline makes a heap number per status message (spec D141)
+            if (this.timeOfLastSetupNs + this._receiverTimeoutNs - timeNs < 0) {
+                this.lastSetupSenderLimit = -1;
+            } else {
+                minPosition = this.lastSetupSenderLimit;
+            }
+        }
 
         const receivers = this.receivers;
         let length = this.receiversLength;
@@ -450,18 +489,6 @@ export abstract class AbstractMinMulticastFlowControl implements FlowControl {
                 }
             }
         }
-    }
-
-    private lastSetupSenderLimitAt(nowNs: number): number {
-        if (-1 !== this.lastSetupSenderLimit) {
-            if (this.timeOfLastSetupNs + this._receiverTimeoutNs - nowNs < 0) {
-                this.lastSetupSenderLimit = -1;
-            } else {
-                return this.lastSetupSenderLimit;
-            }
-        }
-
-        return Long.MAX_VALUE;
     }
 }
 

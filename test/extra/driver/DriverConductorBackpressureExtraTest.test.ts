@@ -20,6 +20,20 @@ import { ThreadingMode } from '../../../src/driver/ThreadingMode.js';
 import { DriverProxy } from '../../../src/client/DriverProxy.js';
 import { LogBufferDescriptor } from '../../../src/client/logbuffer/LogBufferDescriptor.js';
 import type { DriverConductorProxy } from '../../../src/driver/DriverConductorProxy.js';
+import { freeUdpPort } from '../../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORTS_OF_PUBLICATIONS = Array.from({ length: 7 }, () => freeUdpPort());
+const PORT_30210 = freeUdpPort();
+const PORT_30220 = freeUdpPort();
+const PORT_30300 = freeUdpPort();
+const PORT_30330 = freeUdpPort();
+const PORT_30400 = freeUdpPort();
+const PORT_30440 = freeUdpPort();
+const PORT_30500 = freeUdpPort();
+const PORT_30501 = freeUdpPort();
+const PORT_30600 = freeUdpPort();
+const PORT_30601 = freeUdpPort();
 
 const { CMD_QUEUE_CAPACITY } = Configuration;
 const MAX_CYCLES = 100_000;
@@ -99,7 +113,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         const requests = CMD_QUEUE_CAPACITY + 76;
         const base = 'aeron:udp?endpoint=127.0.0.1:';
         for (let i = 0; i < requests; i++) {
-            driverProxy.addPublication(base + (30_000 + (i % 7)), 1000 + i);
+            driverProxy.addPublication(base + (PORTS_OF_PUBLICATIONS[i % 7] as number), 1000 + i);
         }
 
         settle();
@@ -129,7 +143,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
     it('a subscription waits for room in the receiver queue and is then registered once with the receiver', () => {
         newConductor(CMD_QUEUE_CAPACITY, 4);
         for (let i = 0; i < 10; i++) {
-            driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:' + (30_100 + i), 2000 + i);
+            driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:' + freeUdpPort(), 2000 + i);
         }
 
         settle();
@@ -172,7 +186,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         const clock = new CachedNanoClock();
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY, LogBufferDescriptor.TERM_MIN_LENGTH, clock);
         const queue = ctx.senderCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        const registrationId = driverProxy.addPublication('aeron:udp?endpoint=127.0.0.1:30300', 4000);
+        const registrationId = driverProxy.addPublication(`aeron:udp?endpoint=127.0.0.1:${PORT_30300}`, 4000);
         settle();
         expect(conductor.networkPublications.length).toBe(1);
         const publication = conductor.networkPublications[0] as NetworkPublication;
@@ -208,7 +222,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
     it('a receive endpoint that cannot be closed because the receiver queue is full is closed once it has room Regression', () => {
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30400', 5000);
+        driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30400}`, 5000);
         settle();
         const link = conductor.subscriptionLinks[0] as SubscriptionLink;
         const endpoint = link.channelEndpoint() as ReceiveChannelEndpoint;
@@ -234,7 +248,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
     it('removing a subscription while the receiver queue is full answers the client and removes it from the receiver once the queue has room Regression', () => {
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        const id = driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30210', 3100);
+        const id = driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30210}`, 3100);
         settle();
         const endpoint = (
             conductor.subscriptionLinks[0] as SubscriptionLink
@@ -266,7 +280,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         const epoch = new CachedEpochClock();
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY, LogBufferDescriptor.TERM_MIN_LENGTH, clock, epoch);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30220', 3200);
+        driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30220}`, 3200);
         settle();
         const link = conductor.subscriptionLinks[0] as SubscriptionLink;
         const endpoint = link.channelEndpoint() as ReceiveChannelEndpoint;
@@ -300,8 +314,8 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         const clock = new CachedNanoClock();
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY, LogBufferDescriptor.TERM_MIN_LENGTH, clock);
         const queue = ctx.senderCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        const first = driverProxy.addPublication('aeron:udp?endpoint=127.0.0.1:30330', 4100);
-        const second = driverProxy.addPublication('aeron:udp?endpoint=127.0.0.1:30330', 4101);
+        const first = driverProxy.addPublication(`aeron:udp?endpoint=127.0.0.1:${PORT_30330}`, 4100);
+        const second = driverProxy.addPublication(`aeron:udp?endpoint=127.0.0.1:${PORT_30330}`, 4101);
         settle();
         expect(conductor.networkPublications.length).toBe(2);
         const publications = [...conductor.networkPublications] as NetworkPublication[];
@@ -352,7 +366,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         const clock = new CachedNanoClock();
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY, LogBufferDescriptor.TERM_MIN_LENGTH, clock);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30440', 5100);
+        driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30440}`, 5100);
         settle();
         const endpoint = (
             conductor.subscriptionLinks[0] as SubscriptionLink
@@ -446,7 +460,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY, LogBufferDescriptor.TERM_MIN_LENGTH, clock, epoch);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
         const registrationId = driverProxy.addSubscription(
-            'aeron:udp?control-mode=response|control=127.0.0.1:30500|session-id=42',
+            `aeron:udp?control-mode=response|control=127.0.0.1:${PORT_30500}|session-id=42`,
             5200,
         );
         settle();
@@ -458,7 +472,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
             expect(errors.length).toBe(1); // the session-id mismatch, which this setup is for
             errors.length = 0;
         }
-        const image = activeImage(30501, 5201);
+        const image = activeImage(PORT_30501, 5201);
         drain(queue);
         const proxy = (conductor as unknown as { receiverProxy: object }).receiverProxy as {
             closeReceiveChannelEndpoint(e: ReceiveChannelEndpoint): void;
@@ -510,8 +524,8 @@ describe('DriverConductor with a full sender or receiver queue', () => {
     it('a deferred cleanup that throws is recorded once and dropped, and the others are done Regression', () => {
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
-        const healthy = driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30600', 6000);
-        const broken = driverProxy.addSubscription('aeron:udp?endpoint=127.0.0.1:30601', 6001);
+        const healthy = driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30600}`, 6000);
+        const broken = driverProxy.addSubscription(`aeron:udp?endpoint=127.0.0.1:${PORT_30601}`, 6001);
         settle();
         const links = [...conductor.subscriptionLinks] as SubscriptionLink[];
         const endpoints = links.map((link) => link.channelEndpoint() as ReceiveChannelEndpoint);
@@ -539,7 +553,7 @@ describe('DriverConductor with a full sender or receiver queue', () => {
         newConductor(CMD_QUEUE_CAPACITY, CMD_QUEUE_CAPACITY);
         const queue = ctx.receiverCommandQueue() as OneToOneConcurrentArrayQueue<() => void>;
         const registrationId = driverProxy.addSubscription(
-            'aeron:udp?control-mode=response|control=127.0.0.1:30400',
+            `aeron:udp?control-mode=response|control=127.0.0.1:${PORT_30400}`,
             5000,
         );
         settle();

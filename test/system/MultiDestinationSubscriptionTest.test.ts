@@ -22,16 +22,23 @@ import { SystemCounterDescriptor } from '../../src/driver/status/SystemCounterDe
 import { FragmentRecorder } from '../support/FragmentRecorder.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestClient, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
 
-const UNICAST_ENDPOINT_A = 'localhost:24325';
-const UNICAST_ENDPOINT_B = 'localhost:24326';
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_5555 = freeUdpPort();
+const PORT_8889 = freeUdpPort();
+const PORT_24325 = freeUdpPort();
+const PORT_24326 = freeUdpPort();
 
-const PUB_UNICAST_URI = 'aeron:udp?endpoint=localhost:24325';
-const PUB_MULTICAST_URI = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost';
-const PUB_MDC_URI = 'aeron:udp?control=localhost:24325|control-mode=dynamic';
+const UNICAST_ENDPOINT_A = `localhost:${PORT_24325}`;
+const UNICAST_ENDPOINT_B = `localhost:${PORT_24326}`;
+
+const PUB_UNICAST_URI = `aeron:udp?endpoint=localhost:${PORT_24325}`;
+const PUB_MULTICAST_URI = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`;
+const PUB_MDC_URI = `aeron:udp?control=localhost:${PORT_24325}|control-mode=dynamic`;
 
 const SUB_URI = 'aeron:udp?control-mode=manual';
-const SUB_MDC_DESTINATION_URI = 'aeron:udp?endpoint=localhost:24326|control=localhost:24325';
+const SUB_MDC_DESTINATION_URI = `aeron:udp?endpoint=localhost:${PORT_24326}|control=localhost:${PORT_24325}`;
 
 const STREAM_ID = 1001;
 
@@ -148,7 +155,7 @@ describe('MultiDestinationSubscriptionTest', () => {
 
         const publicationChannelA = new ChannelUriStringBuilder()
             .media(CommonContext.UDP_MEDIA)
-            .endpoint('127.0.0.1:24325')
+            .endpoint(`127.0.0.1:${PORT_24325}`)
             .build();
 
         const subscription = clientA.aeron.addSubscription(
@@ -257,7 +264,7 @@ describe('MultiDestinationSubscriptionTest', () => {
 
     it('shouldAllowMultipleMdsSubscriptions', async () => {
         begin('shouldAllowMultipleMdsSubscriptions');
-        const unicastUri2 = 'aeron:udp?endpoint=localhost:24326';
+        const unicastUri2 = `aeron:udp?endpoint=localhost:${PORT_24326}`;
 
         launch();
 
@@ -315,7 +322,7 @@ describe('MultiDestinationSubscriptionTest', () => {
 
     it('shouldAllowMultipleMdsSubscriptionsWithTags', async () => {
         begin('shouldAllowMultipleMdsSubscriptionsWithTags');
-        const unicastUri2 = 'aeron:udp?endpoint=localhost:24326';
+        const unicastUri2 = `aeron:udp?endpoint=localhost:${PORT_24326}`;
 
         launch();
 
@@ -579,73 +586,73 @@ describe('MultiDestinationSubscriptionTest', () => {
         expect(tests.errors()).toEqual([]);
     });
 
-    it.for(['aeron:udp?endpoint=localhost:8889'])(
-        'shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds %s',
-        async (channel) => {
-            begin('shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds');
-            const errorMatches = (err: string): boolean =>
-                err.includes('Address already in use') || err.includes('Address in use') || err.includes('EADDRINUSE');
-            launch({ onError: vi.fn() });
+    it.for([['aeron:udp?endpoint=localhost:8889', `aeron:udp?endpoint=localhost:${PORT_8889}`]] as [
+        title: string,
+        channel: string,
+    ][])('shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds %s', async ([, channel]) => {
+        begin('shouldNotReuseEndpointAcrossMultipleSubscriptionsIfAtLeastOneIsMds');
+        const errorMatches = (err: string): boolean =>
+            err.includes('Address already in use') || err.includes('Address in use') || err.includes('EADDRINUSE');
+        launch({ onError: vi.fn() });
 
-            const sub1 = clientA.aeron.addSubscription(channel, STREAM_ID);
-            const mdsSubscription = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            let exception: unknown = null;
-            try {
-                mdsSubscription.addDestination(sub1.channel());
-            } catch (ex) {
-                exception = ex;
-            }
-            expect(exception).toBeInstanceOf(RegistrationException);
-            expect(errorMatches((exception as RegistrationException).message)).toBe(true);
+        const sub1 = clientA.aeron.addSubscription(channel, STREAM_ID);
+        const mdsSubscription = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        let exception: unknown = null;
+        try {
+            mdsSubscription.addDestination(sub1.channel());
+        } catch (ex) {
+            exception = ex;
+        }
+        expect(exception).toBeInstanceOf(RegistrationException);
+        expect(errorMatches((exception as RegistrationException).message)).toBe(true);
 
-            const errors = (): number =>
-                clientA.aeron.countersReader().getCounterValue(SystemCounterDescriptor.ERRORS.id());
-            await tests.drainUntil(
-                () => 1 === errors(),
-                CAP,
-                () => 'one error counted (at ' + errors() + ')',
-            );
-            mdsSubscription.close();
-            sub1.close();
+        const errors = (): number =>
+            clientA.aeron.countersReader().getCounterValue(SystemCounterDescriptor.ERRORS.id());
+        await tests.drainUntil(
+            () => 1 === errors(),
+            CAP,
+            () => 'one error counted (at ' + errors() + ')',
+        );
+        mdsSubscription.close();
+        sub1.close();
 
-            const mdsSubscription2 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            mdsSubscription2.addDestination(channel);
+        const mdsSubscription2 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        mdsSubscription2.addDestination(channel);
 
-            exception = null;
-            try {
-                clientA.aeron.addSubscription(channel, STREAM_ID);
-            } catch (ex) {
-                exception = ex;
-            }
-            expect(exception).toBeInstanceOf(RegistrationException);
-            expect(errorMatches((exception as RegistrationException).message)).toBe(true);
+        exception = null;
+        try {
+            clientA.aeron.addSubscription(channel, STREAM_ID);
+        } catch (ex) {
+            exception = ex;
+        }
+        expect(exception).toBeInstanceOf(RegistrationException);
+        expect(errorMatches((exception as RegistrationException).message)).toBe(true);
 
-            await tests.drainUntil(
-                () => 2 === errors(),
-                CAP,
-                () => 'two errors counted (at ' + errors() + ')',
-            );
-            mdsSubscription2.close();
+        await tests.drainUntil(
+            () => 2 === errors(),
+            CAP,
+            () => 'two errors counted (at ' + errors() + ')',
+        );
+        mdsSubscription2.close();
 
-            const mdsSubscription1 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            const mdsSubscription3 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
-            mdsSubscription1.addDestination(channel);
-            exception = null;
-            try {
-                mdsSubscription3.addDestination(channel);
-            } catch (ex) {
-                exception = ex;
-            }
-            expect(exception).toBeInstanceOf(RegistrationException);
-            expect(errorMatches((exception as RegistrationException).message)).toBe(true);
+        const mdsSubscription1 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        const mdsSubscription3 = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
+        mdsSubscription1.addDestination(channel);
+        exception = null;
+        try {
+            mdsSubscription3.addDestination(channel);
+        } catch (ex) {
+            exception = ex;
+        }
+        expect(exception).toBeInstanceOf(RegistrationException);
+        expect(errorMatches((exception as RegistrationException).message)).toBe(true);
 
-            await tests.drainUntil(
-                () => 3 === errors(),
-                CAP,
-                () => 'three errors counted (at ' + errors() + ')',
-            );
-        },
-    );
+        await tests.drainUntil(
+            () => 3 === errors(),
+            CAP,
+            () => 'three errors counted (at ' + errors() + ')',
+        );
+    });
 
     it('shouldCleanupMdcDestinationWhenSubscriptionIsClosed', async () => {
         begin('shouldCleanupMdcDestinationWhenSubscriptionIsClosed');
@@ -668,19 +675,19 @@ describe('MultiDestinationSubscriptionTest', () => {
         };
 
         const pub1 = clientA.aeron.addExclusivePublication(
-            'aeron:udp?endpoint=localhost:8889',
+            `aeron:udp?endpoint=localhost:${PORT_8889}`,
             STREAM_ID,
         ) as Publication;
         const pub2 = clientA.aeron.addExclusivePublication(
-            'aeron:udp?control=localhost:5555|control-mode=dynamic',
+            `aeron:udp?control=localhost:${PORT_5555}|control-mode=dynamic`,
             STREAM_ID,
         ) as Publication;
         const random = mulberry32(8889);
 
         const mdsSubscription = clientA.aeron.addSubscription('aeron:udp?control-mode=manual', STREAM_ID);
         const registrationId = mdsSubscription.registrationId();
-        mdsSubscription.addDestination('aeron:udp?endpoint=localhost:8889');
-        mdsSubscription.addDestination('aeron:udp?control=localhost:5555|endpoint=localhost:0');
+        mdsSubscription.addDestination(`aeron:udp?endpoint=localhost:${PORT_8889}`);
+        mdsSubscription.addDestination(`aeron:udp?control=localhost:${PORT_5555}|endpoint=localhost:0`);
 
         await tests.awaitConnected(pub1);
         await tests.awaitConnected(pub2);

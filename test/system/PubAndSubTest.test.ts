@@ -40,6 +40,14 @@ import {
     verifyLossOccurredForStream,
 } from '../support/SystemTests.js';
 import type { SystemTests, TestClient, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
+
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_9999 = freeUdpPort();
+const PORT_20802 = freeUdpPort();
+const PORT_10000 = freeUdpPort();
+const PORT_24325 = freeUdpPort();
+const PORT_24326 = freeUdpPort();
 
 const { HEADER_LENGTH } = DataHeaderFlyweight;
 const { FRAME_ALIGNMENT } = FrameDescriptor;
@@ -48,11 +56,18 @@ const IPC_URI = 'aeron:ipc';
 const STREAM_ID = 1001;
 const MS = 1_000_000;
 
-const CHANNELS = [
-    'aeron:udp?endpoint=localhost:24325',
-    'aeron:udp?endpoint=localhost:24325|session=id=55555',
-    'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost',
-    IPC_URI,
+/** The channels, each with the title of its test: Java's, with Java's port, whatever port this run has. */
+const CHANNELS: [title: string, channel: string][] = [
+    ['aeron:udp?endpoint=localhost:24325', `aeron:udp?endpoint=localhost:${PORT_24325}`],
+    [
+        'aeron:udp?endpoint=localhost:24325|session=id=55555',
+        `aeron:udp?endpoint=localhost:${PORT_24325}|session=id=55555`,
+    ],
+    [
+        'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost',
+        `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`,
+    ],
+    [IPC_URI, IPC_URI],
 ];
 
 const IPC_REASON = 'IPC is not ported (spec section 3, D54)';
@@ -178,7 +193,7 @@ describe('PubAndSubTest', () => {
         );
     }
 
-    it.for(CHANNELS)('shouldReceivePublishedMessageViaPollFile %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceivePublishedMessageViaPollFile %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -213,7 +228,7 @@ describe('PubAndSubTest', () => {
 
     it.for([1408, 128])('shouldSendAndReceiveMessage %d', async (mtu) => {
         begin('shouldSendAndReceiveMessage');
-        launch('aeron:udp?endpoint=localhost:24325|mtu=' + mtu);
+        launch(`aeron:udp?endpoint=localhost:${PORT_24325}|mtu=` + mtu);
         let frameLength = -1;
         let position = -1;
 
@@ -246,7 +261,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRollover %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRollover %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -270,7 +285,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterRolloverWithMinimalPaddingHeader %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterRolloverWithMinimalPaddingHeader %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -325,7 +340,7 @@ describe('PubAndSubTest', () => {
     it.for(CHANNELS)(
         'shouldReceivePublishedMessageOneForOneWithDataLoss %s',
         { timeout: 20_000 },
-        async (channel, { skip }) => {
+        async ([, channel], { skip }) => {
             if (IPC_URI === channel) {
                 skip(IPC_REASON);
             }
@@ -368,7 +383,7 @@ describe('PubAndSubTest', () => {
         },
     );
 
-    it.for(CHANNELS)('shouldReceivePublishedMessageBatchedWithDataLoss %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceivePublishedMessageBatchedWithDataLoss %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -408,7 +423,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRolloverBatched %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRolloverBatched %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -440,7 +455,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPadding %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPadding %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -469,7 +484,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPaddingBatched %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldContinueAfterBufferRolloverWithPaddingBatched %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -502,7 +517,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldReceiveOnlyAfterSendingUpToFlowControlLimit %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceiveOnlyAfterSendingUpToFlowControlLimit %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -549,7 +564,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldReceivePublishedMessageOneForOneWithReSubscription %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReceivePublishedMessageOneForOneWithReSubscription %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -588,7 +603,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldFragmentExactMessageLengthsCorrectly %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldFragmentExactMessageLengthsCorrectly %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -615,7 +630,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldNoticeDroppedSubscriber %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldNoticeDroppedSubscriber %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -638,8 +653,8 @@ describe('PubAndSubTest', () => {
         begin('shouldAllowSubscriptionsIfUsingTagsAndParametersAndAllMatch');
         launch(null);
 
-        const pubChannel = 'aeron:udp?control-mode=dynamic|control=127.0.0.1:9999';
-        const channel = 'aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|tags=1001';
+        const pubChannel = `aeron:udp?control-mode=dynamic|control=127.0.0.1:${PORT_9999}`;
+        const channel = `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|tags=1001`;
         const pub = subscribingClient.aeron.addPublication(pubChannel, 1000) as Publication;
         const sub1 = subscribingClient.aeron.addSubscription(channel, 1000);
         const sub2 = subscribingClient.aeron.addSubscription(channel, 1000);
@@ -654,13 +669,15 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectSubscriptionsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithExplicitControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
-        expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.1:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
+        expect(() =>
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.1:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
         expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.2:0').build(), 1000)).toThrow(
             RegistrationException,
         );
@@ -671,16 +688,16 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectSubscriptionsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithoutControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:9999|tags=1001');
+        const builder = new ChannelUriStringBuilder(`aeron:udp?endpoint=127.0.0.1:${PORT_9999}|tags=1001`);
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
         expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.1:0').build(), 1000)).toThrow(
             RegistrationException,
         );
-        expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.2:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
+        expect(() =>
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.2:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
 
@@ -688,15 +705,17 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectSubscriptionsIfUsingTagsAndParametersAndEndpointDoesNotMatchControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
         expect(() =>
-            subscribingClient.aeron.addSubscription(builder.controlEndpoint('127.0.0.1:10000').build(), 1000),
+            subscribingClient.aeron.addSubscription(builder.controlEndpoint(`127.0.0.1:${PORT_10000}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(() =>
-            subscribingClient.aeron.addSubscription(builder.controlEndpoint('127.0.0.2:9999').build(), 1000),
+            subscribingClient.aeron.addSubscription(builder.controlEndpoint(`127.0.0.2:${PORT_9999}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
@@ -706,7 +725,7 @@ describe('PubAndSubTest', () => {
         launch(null);
 
         const builder = new ChannelUriStringBuilder(
-            'aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:9999|so-rcvbuf=128K|tags=1001',
+            `aeron:udp?endpoint=127.0.0.1:0|control=127.0.0.1:${PORT_9999}|so-rcvbuf=128K|tags=1001`,
         );
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
@@ -721,7 +740,7 @@ describe('PubAndSubTest', () => {
         begin('shouldAllowPublicationsIfUsingTagsAndParametersAndAllMatch');
         launch(null);
 
-        const channel = 'aeron:udp?endpoint=127.0.0.1:9999|control=127.0.0.1:0|tags=1001';
+        const channel = `aeron:udp?endpoint=127.0.0.1:${PORT_9999}|control=127.0.0.1:0|tags=1001`;
         const ignore1 = subscribingClient.aeron.addPublication(channel, 1000);
         const ignore2 = subscribingClient.aeron.addPublication(channel, 1000);
         expect(ignore1).not.toBeNull();
@@ -733,16 +752,18 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectPublicationsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithExplicitControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:10000|control=127.0.0.1:0|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:${PORT_10000}|control=127.0.0.1:0|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addPublication(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
-        expect(() => subscribingClient.aeron.addPublication(builder.endpoint('127.0.0.1:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
-        expect(() => subscribingClient.aeron.addPublication(builder.endpoint('127.0.0.2:10000').build(), 1000)).toThrow(
-            RegistrationException,
-        );
+        expect(() =>
+            subscribingClient.aeron.addPublication(builder.endpoint(`127.0.0.1:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
+        expect(() =>
+            subscribingClient.aeron.addPublication(builder.endpoint(`127.0.0.2:${PORT_10000}`).build(), 1000),
+        ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
 
@@ -750,15 +771,15 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectPublicationsIfUsingTagsAndParametersAndEndpointDoesNotMatchEndpointWithoutControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:10000|tags=1001');
+        const builder = new ChannelUriStringBuilder(`aeron:udp?endpoint=127.0.0.1:${PORT_10000}|tags=1001`);
 
         const ignore1 = subscribingClient.aeron.addSubscription(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
-        expect(() => subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.1:9999').build(), 1000)).toThrow(
-            RegistrationException,
-        );
         expect(() =>
-            subscribingClient.aeron.addSubscription(builder.endpoint('127.0.0.2:10000').build(), 1000),
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.1:${PORT_9999}`).build(), 1000),
+        ).toThrow(RegistrationException);
+        expect(() =>
+            subscribingClient.aeron.addSubscription(builder.endpoint(`127.0.0.2:${PORT_10000}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(unexpectedErrors((s) => s.includes('has mismatched endpoint or control'))).toEqual([]);
     });
@@ -767,12 +788,14 @@ describe('PubAndSubTest', () => {
         begin('shouldRejectPublicationsIfUsingTagsAndParametersAndEndpointDoesNotMatchControl');
         launch(null);
 
-        const builder = new ChannelUriStringBuilder('aeron:udp?endpoint=127.0.0.1:10000|control=127.0.0.1:0|tags=1001');
+        const builder = new ChannelUriStringBuilder(
+            `aeron:udp?endpoint=127.0.0.1:${PORT_10000}|control=127.0.0.1:0|tags=1001`,
+        );
 
         const ignore1 = subscribingClient.aeron.addPublication(builder.build(), 1000);
         expect(ignore1).not.toBeNull();
         expect(() =>
-            subscribingClient.aeron.addPublication(builder.controlEndpoint('127.0.0.1:10000').build(), 1000),
+            subscribingClient.aeron.addPublication(builder.controlEndpoint(`127.0.0.1:${PORT_10000}`).build(), 1000),
         ).toThrow(RegistrationException);
         expect(() =>
             subscribingClient.aeron.addPublication(builder.controlEndpoint('127.0.0.2:0').build(), 1000),
@@ -785,7 +808,7 @@ describe('PubAndSubTest', () => {
         launch(null);
 
         const builder = new ChannelUriStringBuilder(
-            'aeron:udp?endpoint=127.0.0.1:10000|control=127.0.0.1:0|mtu=1408|tags=1001',
+            `aeron:udp?endpoint=127.0.0.1:${PORT_10000}|control=127.0.0.1:0|mtu=1408|tags=1001`,
         );
 
         const ignore1 = subscribingClient.aeron.addPublication(builder.build(), 1000);
@@ -801,60 +824,63 @@ describe('PubAndSubTest', () => {
     // `BufferClaim`, which only a log that the subscriber reads directly (IPC) delivers; a UDP receiver drops them.
     it.skip('shouldReturnCompleteHeaderForAssembledMessages', () => {});
 
-    it.for(CHANNELS)('shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers %s', async (channel, { skip }) => {
-        if (IPC_URI === channel) {
-            skip(IPC_REASON);
-        }
-        begin('shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers');
-        driverContext((context) => context.timerIntervalNs(1500 * MS).publicationConnectionTimeoutNs(2000 * MS));
-        launch(channel);
-        await tests.awaitConnected(publication);
-        await tests.awaitConnected(subscription);
+    it.for(CHANNELS)(
+        'shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers %s',
+        async ([, channel], { skip }) => {
+            if (IPC_URI === channel) {
+                skip(IPC_REASON);
+            }
+            begin('shouldMarkPublicationNotConnectedWhenItLoosesAllSubscribers');
+            driverContext((context) => context.timerIntervalNs(1500 * MS).publicationConnectionTimeoutNs(2000 * MS));
+            launch(channel);
+            await tests.awaitConnected(publication);
+            await tests.awaitConnected(subscription);
 
-        const random = mulberry32(42);
-        const claimLength = 1 + Math.floor(random() * 999);
-        const bufferClaim = new BufferClaim();
-        await tests.drainUntil(
-            () => publication.tryClaim(claimLength, bufferClaim) >= 0,
-            CAP,
-            () => 'a claim of ' + claimLength,
-        );
-        const msgLength = bufferClaim.length();
-        const fill = Math.floor(random() * 256);
-        for (let i = 0; i < msgLength; i++) {
-            bufferClaim.buffer().putByte(bufferClaim.offset() + i, fill);
-        }
-        bufferClaim.commit();
+            const random = mulberry32(42);
+            const claimLength = 1 + Math.floor(random() * 999);
+            const bufferClaim = new BufferClaim();
+            await tests.drainUntil(
+                () => publication.tryClaim(claimLength, bufferClaim) >= 0,
+                CAP,
+                () => 'a claim of ' + claimLength,
+            );
+            const msgLength = bufferClaim.length();
+            const fill = Math.floor(random() * 256);
+            for (let i = 0; i < msgLength; i++) {
+                bufferClaim.buffer().putByte(bufferClaim.offset() + i, fill);
+            }
+            bufferClaim.commit();
 
-        let received = false;
-        const handler: FragmentHandler = {
-            onFragment: (_buffer, _offset, length) => {
-                received = true;
-                expect(length).toBe(msgLength);
-            },
-        };
-        await tests.drainUntil(
-            () => subscription.poll(handler, 1) > 0,
-            CAP,
-            () => 'the message',
-        );
-        expect(received).toBe(true);
+            let received = false;
+            const handler: FragmentHandler = {
+                onFragment: (_buffer, _offset, length) => {
+                    received = true;
+                    expect(length).toBe(msgLength);
+                },
+            };
+            await tests.drainUntil(
+                () => subscription.poll(handler, 1) > 0,
+                CAP,
+                () => 'the message',
+            );
+            expect(received).toBe(true);
 
-        subscription.close();
+            subscription.close();
 
-        const clock = tests.clock as NonNullable<typeof tests.clock>;
-        const startNs = clock.nanoTime();
-        await tests.drainUntil(
-            () => !publication.isConnected(),
-            CAP,
-            () => 'a publication that is not connected',
-        );
-        const durationNs = clock.nanoTime() - startNs;
-        expect(durationNs).toBeLessThan(node.driver.context().timerIntervalNs() / 2);
-        expect(unexpectedErrors()).toEqual([]);
-    });
+            const clock = tests.clock as NonNullable<typeof tests.clock>;
+            const startNs = clock.nanoTime();
+            await tests.drainUntil(
+                () => !publication.isConnected(),
+                CAP,
+                () => 'a publication that is not connected',
+            );
+            const durationNs = clock.nanoTime() - startNs;
+            expect(durationNs).toBeLessThan(node.driver.context().timerIntervalNs() / 2);
+            expect(unexpectedErrors()).toEqual([]);
+        },
+    );
 
-    it.for(CHANNELS)('shouldCleanupImagesWhenPublicationIsClosed %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldCleanupImagesWhenPublicationIsClosed %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -926,7 +952,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldAssignOwnerIdForEachStreamCounter %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldAssignOwnerIdForEachStreamCounter %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -942,7 +968,7 @@ describe('PubAndSubTest', () => {
         expect(unexpectedErrors()).toEqual([]);
     });
 
-    it.for(CHANNELS)('shouldReflectPublicationTypeInTheCountersAndLogMetadata %s', async (channel, { skip }) => {
+    it.for(CHANNELS)('shouldReflectPublicationTypeInTheCountersAndLogMetadata %s', async ([, channel], { skip }) => {
         if (IPC_URI === channel) {
             skip(IPC_REASON);
         }
@@ -991,7 +1017,7 @@ describe('PubAndSubTest', () => {
     it.for(ThreadingMode.values())('shouldSharePublicationImagesBetweenSubscriptions %s', async (threadingMode) => {
         // `INVOKER` is the one mode the driver of this port has (spec D3); the other modes launch it as `INVOKER` too
         begin('shouldSharePublicationImagesBetweenSubscriptions');
-        await testImageSharing(threadingMode, 'aeron:udp?term-length=64k|endpoint=localhost:20802', 12345);
+        await testImageSharing(threadingMode, `aeron:udp?term-length=64k|endpoint=localhost:${PORT_20802}`, 12345);
         expect(unexpectedErrors()).toEqual([]);
     });
 

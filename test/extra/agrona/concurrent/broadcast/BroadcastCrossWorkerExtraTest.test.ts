@@ -15,6 +15,7 @@ import { runWorkers } from '../../../../support/Workers.js';
 import {
     BROADCAST_CAPACITY,
     type BroadcastWorkerData,
+    CONTROL_LENGTH,
     FILL_BYTE,
     type ReceiverResult,
     type ReceiverStyle,
@@ -41,16 +42,16 @@ function startAt(sab: SharedArrayBuffer, position: number): void {
     buffer.putLong(BROADCAST_CAPACITY + BroadcastBufferDescriptor.LATEST_COUNTER_OFFSET, position);
 }
 
-async function run(start: number): Promise<ReceiverResult[]> {
+async function run(start: number, heldBack?: ReceiverStyle): Promise<ReceiverResult[]> {
     const sab = newShared();
-    const control = new SharedArrayBuffer(16);
+    const control = new SharedArrayBuffer(CONTROL_LENGTH);
     new Uint8Array(sab, 0, BROADCAST_CAPACITY).fill(FILL_BYTE);
     startAt(sab, start);
 
     const base = { buffer: sab, control, workers: 1 + STYLES.length, seed: SEED, messages: MESSAGES };
     const datas: BroadcastWorkerData[] = [
         { ...base, kind: 'transmitter', style: 'fast' },
-        ...STYLES.map((style) => ({ ...base, kind: 'receiver' as const, style })),
+        ...STYLES.map((style) => ({ ...base, kind: 'receiver' as const, style, heldBack: style === heldBack })),
     ];
     const results = await runWorkers(SCRIPT, datas, TIMEOUT_MS);
 
@@ -98,6 +99,16 @@ describe('BroadcastCrossWorkerExtraTest', () => {
         'everyAcceptedRecordIsIntactWhenThePositionsCross%s',
         async (_name, start) => {
             await run(start);
+        },
+        TEST_TIMEOUT_MS,
+    );
+
+    // Without a core until the transmitter had finished, a receiver found its one record lapped and accepted none: the
+    // transmitter now waits after its first message until every receiver has accepted one
+    it.each(STYLES)(
+        'aReceiverThatStartsLateStillAcceptsRecordsRegression %s',
+        async (style) => {
+            await run(0, style);
         },
         TEST_TIMEOUT_MS,
     );

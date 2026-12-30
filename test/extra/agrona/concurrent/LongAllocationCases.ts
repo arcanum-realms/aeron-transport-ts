@@ -17,15 +17,19 @@ export interface LongAllocationCase {
     readonly name: string;
     /** Puts the buffer in the state that the body starts from. */
     readonly prime: (buffer: UnsafeBuffer) => void;
-    /** The loop that must allocate nothing; it returns a number that depends on every iteration. */
-    readonly body: (buffer: UnsafeBuffer, out: Int32Array, n: number) => number;
+    /**
+     * Makes the loop that must allocate nothing; it returns a number that depends on every iteration. It is the function that
+     * `expectNoAllocation` gets, not one that a wrapper calls: the helper has that function optimised, and a loop in a callee
+     * runs in whatever tier V8 has it at the time.
+     */
+    readonly loop: (buffer: UnsafeBuffer, out: Int32Array) => (n: number) => number;
 }
 
 export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'getLong',
         prime: (b) => b.putLong(INDEX, BASE + 5),
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 acc = (acc + (b.getLong(INDEX) & 0xff)) | 0;
@@ -36,7 +40,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'putLong',
         prime: () => {},
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             for (let i = 0; i < n; i++) {
                 b.putLong(INDEX, BASE + (i & 0xffff));
             }
@@ -46,7 +50,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'getLongVolatile',
         prime: (b) => b.putLongRelease(INDEX, BASE + 5),
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 acc = (acc + (b.getLongVolatile(INDEX) & 0xff)) | 0;
@@ -57,7 +61,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'putLongRelease',
         prime: () => {},
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             for (let i = 0; i < n; i++) {
                 b.putLongRelease(INDEX, BASE + (i & 0xffff));
             }
@@ -67,7 +71,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'getAndAddLong',
         prime: (b) => b.putLongRelease(INDEX, BASE),
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 acc = (acc + (b.getAndAddLong(INDEX, 1) & 0xff)) | 0;
@@ -79,7 +83,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
         // the word alternates between BASE + 1000 and BASE + 1001, so every call is a hit
         name: 'compareAndSetLong',
         prime: (b) => b.putLongRelease(INDEX, BASE + 1000),
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 const flip = i & 1;
@@ -93,7 +97,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'getLongVolatileHalves',
         prime: (b) => b.putLongVolatileHalves(INDEX, 5, 256),
-        body: (b, o, n) => {
+        loop: (b, o) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 b.getLongVolatileHalves(INDEX, o);
@@ -103,9 +107,21 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
         },
     },
     {
+        name: 'getLongHalves',
+        prime: (b) => b.putLongVolatileHalves(INDEX, 5, 256),
+        loop: (b, o) => (n) => {
+            let acc = 0;
+            for (let i = 0; i < n; i++) {
+                b.getLongHalves(INDEX, o);
+                acc = (acc + o[0]! + o[1]!) | 0;
+            }
+            return acc;
+        },
+    },
+    {
         name: 'putLongVolatileHalves',
         prime: () => {},
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             for (let i = 0; i < n; i++) {
                 b.putLongVolatileHalves(INDEX, i, 256 + (i & 1));
             }
@@ -115,7 +131,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'compareAndSetLongHalves',
         prime: (b) => b.putLongVolatileHalves(INDEX, 0, 256),
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 const flip = i & 1;
@@ -129,7 +145,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'getAndAddLongHalves',
         prime: (b) => b.putLongVolatileHalves(INDEX, 0, 256),
-        body: (b, o, n) => {
+        loop: (b, o) => (n) => {
             let acc = 0;
             for (let i = 0; i < n; i++) {
                 b.getAndAddLongHalves(INDEX, 0x7ffffff0, o);
@@ -141,7 +157,7 @@ export const LONG_ALLOCATION_CASES: readonly LongAllocationCase[] = [
     {
         name: 'getAndAddRawTailOffset',
         prime: (b) => b.putLongVolatileHalves(INDEX, 0xffffff00 | 0, 256),
-        body: (b, _o, n) => {
+        loop: (b) => (n) => {
             const holder = new Int32Array(1);
             let acc = 0;
             for (let i = 0; i < n; i++) {

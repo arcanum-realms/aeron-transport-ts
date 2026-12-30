@@ -42,6 +42,7 @@ import { SenderNaksReceived } from '../../src/driver/status/SenderNaksReceived.j
 import { SenderPos } from '../../src/driver/status/SenderPos.js';
 import { SystemCounterDescriptor } from '../../src/driver/status/SystemCounterDescriptor.js';
 import type { SystemCounters } from '../../src/driver/status/SystemCounters.js';
+import type { FlowControl } from '../../src/driver/FlowControl.js';
 import { UnicastFlowControl } from '../../src/driver/UnicastFlowControl.js';
 import { mockConductorProxy, type ConductorProxyFake } from './PublicationFakes.js';
 import { TestLogProducer } from './TestLogProducer.js';
@@ -89,6 +90,8 @@ export interface RigOptions {
     readonly retransmitDelayNs?: number;
     readonly retransmitLingerNs?: number;
     readonly spiesSimulateConnection?: boolean;
+    /** The flow control of the publication, in place of the rig's `UnicastFlowControl`. */
+    readonly publicationFlowControl?: FlowControl;
 }
 
 export class SenderRig {
@@ -295,7 +298,7 @@ export class SenderRig {
             this.sessionId,
             this.streamId,
             this.initialTermId,
-            this.flowControl,
+            options.publicationFlowControl ?? this.flowControl,
             this.retransmitHandler,
             new NetworkPublicationThreadLocals(),
             true,

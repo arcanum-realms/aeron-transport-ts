@@ -194,6 +194,26 @@ describe('SharedLongAtomicsExtraTest', () => {
         });
     });
 
+    it.each(BACKINGS)('plainHalvesReadTheWordOfGetLongVolatileHalves over $name', (backing) => {
+        const buffer = new UnsafeBuffer(backing.arrayBuffer(256), 8, 128);
+        const out = new Int32Array(2);
+        for (const [lo, hi] of [
+            [0, 0],
+            [-8, 0x7fffffff],
+            [0x7fffffff, -2147483648],
+            [-1, 255],
+        ] as const) {
+            buffer.putLongVolatileHalves(INDEX, lo, hi);
+            buffer.getLongHalves(INDEX, out);
+            expect([out[0], out[1]]).toEqual([lo, hi]);
+        }
+        buffer.getLongHalves(120, out);
+        expect([out[0], out[1]]).toEqual([0, 0]);
+        for (const index of [-1, 121, 128]) {
+            expect(() => buffer.getLongHalves(index, out)).toThrow(/out of bounds/);
+        }
+    });
+
     it('halvesMethodsGiveTheSameResultOnBothBackings', () => {
         const a = new UnsafeBuffer(ARRAY_BACKING.arrayBuffer(256));
         const b = new UnsafeBuffer(SHARED_BACKING.arrayBuffer(256));

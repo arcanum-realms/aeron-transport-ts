@@ -59,7 +59,8 @@ describe('T8OsKillExtraTest', () => {
         expect(all.map((i) => i.getName())).toEqual(['lo', 'eth9']);
         const [lo, eth9] = all;
         expect(lo!.isLoopback()).toBe(true);
-        expect(lo!.supportsMulticast()).toBe(false);
+        // without the flags files the loopback interface is taken for one with multicast on macOS only (spec D133)
+        expect(lo!.supportsMulticast()).toBe('darwin' === process.platform);
         expect(eth9!.isLoopback()).toBe(false);
         expect(eth9!.supportsMulticast()).toBe(true);
         expect(eth9!.getInterfaceAddresses().map((a) => a.getNetworkPrefixLength())).toEqual([16, 64, 64]);

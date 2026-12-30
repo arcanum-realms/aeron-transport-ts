@@ -32,6 +32,7 @@ import { CommonContext } from '../client/CommonContext.js';
 import { FrameDescriptor } from '../client/logbuffer/FrameDescriptor.js';
 import { LogBufferDescriptor } from '../client/logbuffer/LogBufferDescriptor.js';
 import { LogBufferUnblocker } from '../client/logbuffer/LogBufferUnblocker.js';
+import { Image } from '../client/Image.js';
 import { TermScanner } from '../client/logbuffer/TermScanner.js';
 import { DataHeaderFlyweight } from '../client/protocol/DataHeaderFlyweight.js';
 import type { ErrorFlyweight } from '../client/protocol/ErrorFlyweight.js';
@@ -43,6 +44,14 @@ import { Configuration } from './Configuration.js';
 import type { DriverConductor } from './DriverConductor.js';
 import type { DriverManagedResource } from './DriverManagedResource.js';
 import type { FlowControl } from './FlowControl.js';
+import {
+    IDLE_SENDER_LIMIT,
+    IDLE_SENDER_POSITION,
+    IDLE_STATE_LENGTH,
+    IDLE_TIME_NS,
+    idleStateFlowControl,
+    type IdleStateFlowControl,
+} from './IdleStateFlowControl.js';
 import type { InetSocketAddress } from './jdkNet.js';
 import type { MediaDriverContext } from './MediaDriver.js';
 import type { NetworkPublicationThreadLocals } from './NetworkPublicationThreadLocals.js';
@@ -73,12 +82,13 @@ const {
     activeTermCount,
     computePosition,
     computeTermIdFromPosition,
-    endOfStreamPosition,
+    endOfStreamPositionRelease,
     indexByPosition,
     indexByTermCount,
     TERM_TAIL_COUNTERS_OFFSET,
 } = LogBufferDescriptor;
-const { available, padding, scanForAvailability } = TermScanner;
+const { scanForAvailabilityInto } = TermScanner;
+const TWO_POW_32 = 4294967296;
 const { BEGIN_AND_END_FLAGS, BEGIN_END_AND_EOS_FLAGS, BEGIN_END_EOS_AND_REVOKED_FLAGS } = DataHeaderFlyweight;
 const { END_OF_STREAM_FLAG } = StatusMessageFlyweight;
 const { SIZE_OF_LONG } = BitUtil;
@@ -154,6 +164,14 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
     private _state: number = State.ACTIVE;
 
     private readonly flowControl: FlowControl;
+    private readonly idleStateFlowControl: IdleStateFlowControl | null;
+    private readonly now = new Float64Array(1);
+    private readonly receiverTimeThreshold = new Float64Array(1);
+    private readonly senderPositionHalves = new Int32Array(2);
+    private readonly senderLimitHalves = new Int32Array(2);
+    private readonly idleState = new Float64Array(IDLE_STATE_LENGTH);
+    /** The available bytes and the padding of the last scan. */
+    private readonly scanOutcome = new Int32Array(2);
     private readonly termBuffers: UnsafeBuffer[];
     private readonly errorHandler: ErrorHandler | null;
     private readonly publisherPos: Position;
@@ -220,6 +238,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
         this.senderLimit = senderLimit;
         this.senderNaksReceived = senderNaksReceived;
         this.flowControl = flowControl;
+        this.idleStateFlowControl = idleStateFlowControl(flowControl);
         this.retransmitHandler = retransmitHandler;
         this.publisherPos = publisherPos;
         this.publisherLimit = publisherLimit;
@@ -619,8 +638,11 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
             do {
                 offset += bytesSent;
 
-                const scanOutcome = scanForAvailability(termBuffer, offset, Math.min(this._mtuLength, remainingBytes));
-                const availableBytes = available(scanOutcome);
+                const outcome = this.scanOutcome;
+                scanForAvailabilityInto(termBuffer, offset, Math.min(this._mtuLength, remainingBytes), outcome);
+                const availableBytes = outcome[0] as number;
+                // read before the send: a send that runs a resend writes the array again
+                const paddingBytes = outcome[1] as number;
                 if (availableBytes <= 0) {
                     break;
                 }
@@ -630,7 +652,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
                     break;
                 }
 
-                bytesSent = availableBytes + padding(scanOutcome);
+                bytesSent = availableBytes + paddingBytes;
                 remainingBytes -= bytesSent;
                 totalBytesSent += bytesSent;
             } while (remainingBytes > 0);
@@ -646,37 +668,95 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
      * @internal package-private in Java
      */
     public send(nowNs: number): number {
-        const senderPosition = this.senderPosition.get();
-        const activeTermId = computeTermIdFromPosition(senderPosition, this.positionBitsToShift, this._initialTermId);
-        const termOffset = (senderPosition | 0) & this.termLengthMask;
+        this.now[0] = nowNs;
+
+        return this.sendCycle();
+    }
+
+    /**
+     * Port-only: {@link send} at the time of the sender's cached clock, which the {@link Sender} has just updated. The time
+     * is then no argument of any call of the cycle, and so never a heap number.
+     *
+     * @internal
+     */
+    public sendNow(): number {
+        this.now[0] = this.cachedNanoClock.nanoTime();
+
+        return this.sendCycle();
+    }
+
+    private sendCycle(): number {
+        // the position as its int halves (as in Image, spec D137): a position that is a double is boxed by every call that
+        // V8 does not inline, and this method runs in each cycle of each publication
+        const halves = this.senderPositionHalves;
+        this.senderPosition.getHalves(halves);
+        const positionLow = halves[0] as number;
+        const bits = this.positionBitsToShift;
+        const activeTermId =
+            ((((halves[1] as number) << (32 - bits)) | (positionLow >>> bits)) + this._initialTermId) | 0;
+        const termOffset = positionLow & this.termLengthMask;
 
         if (!this.hasInitialConnection || this.isSetupElicited) {
-            this.setupMessageCheck(nowNs, activeTermId, termOffset);
+            this.setupMessageCheck(activeTermId, termOffset);
         }
 
-        let bytesSent = this.sendData(nowNs, senderPosition, termOffset);
+        let bytesSent = this.sendData(termOffset);
 
         if (0 === bytesSent) {
-            bytesSent = this.heartbeatMessageCheck(nowNs, activeTermId, termOffset);
+            bytesSent = this.heartbeatMessageCheck(activeTermId, termOffset);
 
-            if (this._spiesSimulateConnection && this._hasSpies && !this.hasReceivers) {
-                const newSenderPosition = Math.max(this.maxSpyPosition, senderPosition);
-                this.senderPosition.setRelease(newSenderPosition);
-                this.senderLimit.setRelease(
-                    this.flowControl.onIdle(nowNs, newSenderPosition, newSenderPosition, this.isEndOfStream),
-                );
-            } else {
-                this.senderLimit.setRelease(
-                    this.flowControl.onIdle(nowNs, this.senderLimit.get(), senderPosition, this.isEndOfStream),
-                );
-            }
+            this.flowControlOnIdle();
 
-            this.updateHasReceivers(nowNs);
+            this.checkReceivers();
         }
 
-        this.retransmitHandler.processTimeouts(nowNs, this);
+        if (this.retransmitHandler.hasActiveRetransmits()) {
+            this.retransmitHandler.processTimeouts(this.now[0] as number, this);
+        }
 
         return bytesSent;
+    }
+
+    /**
+     * Port-only: the idle branch of Java's `send`, with the positions in arrays. The sender is the only writer of both
+     * counters, so a value that did not change is not written again.
+     */
+    private flowControlOnIdle(): void {
+        const state = this.idleState;
+        const position = this.senderPositionHalves;
+        const limit = this.senderLimitHalves;
+        this.senderLimit.getHalves(limit);
+        const senderPosition = (position[1] as number) * TWO_POW_32 + ((position[0] as number) >>> 0);
+        const senderLimit = (limit[1] as number) * TWO_POW_32 + ((limit[0] as number) >>> 0);
+
+        state[IDLE_TIME_NS] = this.now[0] as number;
+        state[IDLE_SENDER_LIMIT] = senderLimit;
+        state[IDLE_SENDER_POSITION] = senderPosition;
+        if (this._spiesSimulateConnection && this._hasSpies && !this.hasReceivers) {
+            const newSenderPosition = Math.max(this.maxSpyPosition, senderPosition);
+            if (newSenderPosition !== senderPosition) {
+                this.senderPosition.setRelease(newSenderPosition);
+            }
+            state[IDLE_SENDER_LIMIT] = newSenderPosition;
+            state[IDLE_SENDER_POSITION] = newSenderPosition;
+        }
+
+        const builtIn = this.idleStateFlowControl;
+        if (null !== builtIn) {
+            builtIn.onIdleState(state, this.isEndOfStream);
+        } else {
+            state[IDLE_SENDER_LIMIT] = this.flowControl.onIdle(
+                state[IDLE_TIME_NS] as number,
+                state[IDLE_SENDER_LIMIT] as number,
+                state[IDLE_SENDER_POSITION] as number,
+                this.isEndOfStream,
+            );
+        }
+
+        const newLimit = state[IDLE_SENDER_LIMIT] as number;
+        if (newLimit !== senderLimit) {
+            this.senderLimit.setRelease(newLimit);
+        }
     }
 
     /**
@@ -840,7 +920,15 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
      * @internal package-private in Java
      */
     public updateHasReceivers(timeNs: number): void {
-        this.livenessTracker.onIdle(timeNs, this.connectionTimeoutNs);
+        this.now[0] = timeNs;
+        this.checkReceivers();
+    }
+
+    private checkReceivers(): void {
+        const timeNs = this.now[0] as number;
+        const threshold = this.receiverTimeThreshold;
+        threshold[0] = timeNs - this.connectionTimeoutNs;
+        this.livenessTracker.removeUpTo(threshold);
         const isLive = this.livenessTracker.hasReceivers();
 
         if (this.hasReceivers !== isLive) {
@@ -850,23 +938,31 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
         this.timeOfLastUpdateReceivers = timeNs;
     }
 
-    private sendData(nowNs: number, senderPosition: number, termOffset: number): number {
+    private sendData(termOffset: number): number {
         let bytesSent = 0;
-        const availableWindow = this.senderLimit.get() - senderPosition;
+        const position = this.senderPositionHalves;
+        const limit = this.senderLimitHalves;
+        this.senderLimit.getHalves(limit);
+        const availableWindow =
+            ((limit[1] as number) - (position[1] as number)) * TWO_POW_32 +
+            (((limit[0] as number) >>> 0) - ((position[0] as number) >>> 0));
         if (availableWindow > 0) {
             const scanLimit = Math.min(availableWindow, this._mtuLength) | 0;
-            const activeIndex = indexByPosition(senderPosition, this.positionBitsToShift);
+            const activeIndex = Image.termIndex(position[0] as number, position[1] as number, this.positionBitsToShift);
 
             const termBuffer = this.termBuffers[activeIndex] as UnsafeBuffer;
-            const scanOutcome = scanForAvailability(termBuffer, termOffset, scanLimit);
-            const availableBytes = available(scanOutcome);
+            const outcome = this.scanOutcome;
+            scanForAvailabilityInto(termBuffer, termOffset, scanLimit, outcome);
+            const availableBytes = outcome[0] as number;
+            // read before the send: a send that runs a resend writes the array again
+            const paddingBytes = outcome[1] as number;
             if (availableBytes > 0) {
                 if (availableBytes === this.doSend(termBuffer, termOffset, availableBytes)) {
-                    this.timeOfLastDataOrHeartbeatNs = nowNs;
+                    this.timeOfLastDataOrHeartbeatNs = this.now[0] as number;
                     this.trackSenderLimits = true;
 
-                    bytesSent = availableBytes + padding(scanOutcome);
-                    this.senderPosition.setRelease(senderPosition + bytesSent);
+                    bytesSent = availableBytes + paddingBytes;
+                    this.senderPosition.addRelease(bytesSent);
                 } else {
                     this.shortSends.increment();
                 }
@@ -886,7 +982,8 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
         return bytesSent;
     }
 
-    private setupMessageCheck(nowNs: number, activeTermId: number, termOffset: number): void {
+    private setupMessageCheck(activeTermId: number, termOffset: number): void {
+        const nowNs = this.now[0] as number;
         if (this.timeOfLastSetupNs + PUBLICATION_SETUP_TIMEOUT_NS - nowNs < 0) {
             this.timeOfLastSetupNs = nowNs;
 
@@ -926,7 +1023,8 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
         }
     }
 
-    private heartbeatMessageCheck(nowNs: number, activeTermId: number, termOffset: number): number {
+    private heartbeatMessageCheck(activeTermId: number, termOffset: number): number {
+        const nowNs = this.now[0] as number;
         let bytesSent = 0;
 
         if (
@@ -1099,7 +1197,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
                 if (LogBufferDescriptor.isPublicationRevoked(this.metaDataBuffer)) {
                     const revokedPos = this.producerPosition();
                     this.publisherLimit.setRelease(revokedPos);
-                    endOfStreamPosition(this.metaDataBuffer, revokedPos);
+                    endOfStreamPositionRelease(this.metaDataBuffer, revokedPos);
                     this.updateConnectedState(false);
                     this.isConnected = false;
 
@@ -1201,7 +1299,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
         if (0 === --this.refCount) {
             const producerPosition = this.producerPosition();
             this.publisherLimit.setRelease(producerPosition);
-            endOfStreamPosition(this.metaDataBuffer, producerPosition);
+            endOfStreamPositionRelease(this.metaDataBuffer, producerPosition);
 
             if (!LogBufferDescriptor.isPublicationRevoked(this.metaDataBuffer)) {
                 if (this.senderPosition.getVolatile() >= producerPosition) {

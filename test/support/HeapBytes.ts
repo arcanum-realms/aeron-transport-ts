@@ -1,5 +1,5 @@
-// Bytes allocated per unit of work, to the byte (issue #52). `expectNoAllocation` counts minor collections, which needs
-// millions of iterations to see a few bytes and cannot tell a leak of 16 bytes from none in a short loop; this reads
+// Bytes allocated per unit of work, to the byte (issue #52). `expectNoAllocation` needs millions of
+// iterations to see a few bytes and cannot tell a leak of 16 bytes from none in a short loop; this reads
 // `heapUsed` (the new space grows by exactly what is allocated until a scavenge) around chunks of work and takes the
 // median chunk. A chunk that contains a scavenge shows less than it allocated (or a negative delta), and a chunk that
 // contains other work of the process shows more; the median of many chunks is neither.

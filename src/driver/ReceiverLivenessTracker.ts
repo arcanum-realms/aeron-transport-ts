@@ -28,6 +28,8 @@ const MISSING_VALUE = -1;
 export class ReceiverLivenessTracker {
     private readonly lastSmTimestampNsByReceiverIdMap = new LongHalves2LongHashMap(MISSING_VALUE);
 
+    private readonly threshold = new Float64Array(1);
+
     public hasReceivers(): boolean {
         return !this.lastSmTimestampNsByReceiverIdMap.isEmpty();
     }
@@ -41,11 +43,16 @@ export class ReceiverLivenessTracker {
     }
 
     public onIdle(nowNs: number, timeoutNs: number): void {
-        const timeoutThresholdNs = nowNs - timeoutNs;
+        this.threshold[0] = nowNs - timeoutNs;
+        this.removeUpTo(this.threshold);
+    }
+
+    /** Port-only: the loop of {@link onIdle}, its time in an array, so that it is no heap number of the call. */
+    public removeUpTo(threshold: Float64Array): void {
         const iterator = this.lastSmTimestampNsByReceiverIdMap.entrySet().iterator();
         while (iterator.hasNext()) {
             iterator.next();
-            if (iterator.getLongValue() <= timeoutThresholdNs) {
+            if (iterator.isValueAtMost(threshold)) {
                 iterator.remove();
             }
         }

@@ -28,6 +28,9 @@ const BATCH = 100;
 const LENGTH = 1408;
 const ROUNDS = 7;
 
+/** A guard against a hang, not a measure: the test asserts bytes. Each test makes 980,000 real sends. */
+const TIMEOUT_MS = 120_000;
+
 /**
  * What the transport may allocate per send above the control. The heap profile is bimodal in exact steps of 40 bytes
  * (570 or 610 bytes per send, by what V8 had optimized when), so the median of the paired differences is 0 or about
@@ -169,37 +172,45 @@ async function compare(transport: () => number, control: () => number): Promise<
 }
 
 describe('UdpChannelTransportSendAllocationTest', () => {
-    it('Regression: a connected send allocates what node does for the datagram and no more (no slice)', async () => {
-        const buffer = new UnsafeBuffer(new Uint8Array(2048));
-        const view = new Uint8Array(LENGTH);
-        const done = (): void => {};
+    it(
+        'Regression: a connected send allocates what node does for the datagram and no more (no slice)',
+        async () => {
+            const buffer = new UnsafeBuffer(new Uint8Array(2048));
+            const view = new Uint8Array(LENGTH);
+            const done = (): void => {};
 
-        const { delta, control } = await compare(
-            () => endpoint.send(buffer, 0, LENGTH),
-            () => {
-                controlConnected.send(view, done);
-                return LENGTH;
-            },
-        );
+            const { delta, control } = await compare(
+                () => endpoint.send(buffer, 0, LENGTH),
+                () => {
+                    controlConnected.send(view, done);
+                    return LENGTH;
+                },
+            );
 
-        expect(delta, `median bytes per connected send above node's (node: ${control})`).toBeLessThan(SLACK_BYTES);
-    }, 120_000);
+            expect(delta, `median bytes per connected send above node's (node: ${control})`).toBeLessThan(SLACK_BYTES);
+        },
+        TIMEOUT_MS,
+    );
 
-    it('Regression: a send to an address allocates what node does for the datagram and no more (no slice, no lookup)', async () => {
-        const buffer = new UnsafeBuffer(new Uint8Array(2048));
-        const view = new Uint8Array(LENGTH);
-        const done = (): void => {};
-        const port = receiver.address().port;
-        const target = new InetSocketAddress('127.0.0.1', port);
+    it(
+        'Regression: a send to an address allocates what node does for the datagram and no more (no slice, no lookup)',
+        async () => {
+            const buffer = new UnsafeBuffer(new Uint8Array(2048));
+            const view = new Uint8Array(LENGTH);
+            const done = (): void => {};
+            const port = receiver.address().port;
+            const target = new InetSocketAddress('127.0.0.1', port);
 
-        const { delta, control } = await compare(
-            () => unconnected.sendTo(buffer, 0, LENGTH, target),
-            () => {
-                controlUnconnected.send(view, port, '127.0.0.1', done);
-                return LENGTH;
-            },
-        );
+            const { delta, control } = await compare(
+                () => unconnected.sendTo(buffer, 0, LENGTH, target),
+                () => {
+                    controlUnconnected.send(view, port, '127.0.0.1', done);
+                    return LENGTH;
+                },
+            );
 
-        expect(delta, `median bytes per sendTo above node's (node: ${control})`).toBeLessThan(SLACK_BYTES);
-    }, 120_000);
+            expect(delta, `median bytes per sendTo above node's (node: ${control})`).toBeLessThan(SLACK_BYTES);
+        },
+        TIMEOUT_MS,
+    );
 });

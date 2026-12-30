@@ -101,7 +101,7 @@ export class ClientRig {
         );
         LogBufferDescriptor.pageSize(metaData, 4096);
         // the conductor seeds the end of the stream with `Long.MAX_VALUE` (spec D12)
-        LogBufferDescriptor.endOfStreamPosition(metaData, Long.MAX_VALUE);
+        LogBufferDescriptor.endOfStreamPositionRelease(metaData, Long.MAX_VALUE);
         this.startPosition = LogBufferDescriptor.computePosition(
             (this.initialTermId + termCount) | 0,
             termOffset,

@@ -18,6 +18,7 @@
 // JDK stand-ins for java.net (spec D20): InetAddress, Inet4Address, Inet6Address, InetSocketAddress, InterfaceAddress,
 // NetworkInterface, ProtocolFamily and the exceptions the driver's address code throws and catches.
 import { readFileSync } from 'node:fs';
+import type { Socket } from 'node:dgram';
 import { networkInterfaces } from 'node:os';
 import { Exception, IllegalArgumentException, Integer } from '../agrona/jdk.js';
 import { stringHashCode } from '../agrona/jdkUtil.js';
@@ -42,6 +43,30 @@ export class UnknownHostException extends IOException {}
  * it was opened). Not a `java.net` class; it is here beside the other exceptions of the socket code.
  */
 export class ClosedChannelException extends IOException {}
+
+/**
+ * What the JDK does with every new `DatagramChannel` on macOS (`Java_sun_nio_ch_Net_socket0` in `Net.c`): raise a small
+ * `SO_SNDBUF` to the largest UDP payload. On macOS the send buffer is the limit of one datagram, and its default is the
+ * sysctl `net.inet.udp.maxdgram` (9216), so that a socket left alone refuses a longer one with `EMSGSIZE`. A failure is
+ * ignored, as in the JDK. Node takes the option on a bound socket only (spec D140).
+ *
+ * @param socket that is bound.
+ * @param isIPv6 true for a `udp6` socket.
+ */
+export function raiseSndbufToLargestDatagram(socket: Socket, isIPv6: boolean): void {
+    if ('darwin' !== process.platform) {
+        return;
+    }
+
+    const minSize = isIPv6 ? 65527 : 65507;
+    try {
+        if (socket.getSendBufferSize() < minSize) {
+            socket.setSendBufferSize(minSize);
+        }
+    } catch {
+        // the default stays
+    }
+}
 
 /** `java.net.ProtocolFamily`. */
 export interface ProtocolFamily {

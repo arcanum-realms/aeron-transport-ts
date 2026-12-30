@@ -10,10 +10,12 @@ import { IllegalStateException, IndexOutOfBoundsException } from '../../../../..
 import {
     type BroadcastWorkerData,
     checkPayload,
+    CONTROL_ACCEPTED,
     CONTROL_BACKOFF,
     CONTROL_DONE,
     CONTROL_PROGRESS,
     CONTROL_STARTED,
+    CONTROL_WAITING,
     fillPayload,
     lengthOfMessage,
     type ReceiverResult,
@@ -49,6 +51,21 @@ function backoff(spins: number): void {
     }
 }
 
+/**
+ * Waits until every receiver has accepted a message. Only one has been sent, so none of them can be lapped on it: a
+ * receiver that is scheduled late would otherwise find nothing but a lap, and accept nothing.
+ */
+function awaitReceivers(): void {
+    Atomics.store(control, CONTROL_WAITING, 1);
+    let spins = 0;
+    while (Atomics.load(control, CONTROL_ACCEPTED) < data.workers - 1) {
+        if (++spins > MAX_SPINS) {
+            throw new Error('awaitReceivers: not all receivers accepted the first message');
+        }
+        backoff(spins);
+    }
+}
+
 function transmitter(): TransmitterResult {
     const transmitter = new BroadcastTransmitter(buffer);
     const scratch = new Uint8Array(transmitter.maxMsgLength());
@@ -59,6 +76,9 @@ function transmitter(): TransmitterResult {
         const length = lengthOfMessage(data.seed, s, transmitter.maxMsgLength());
         fillPayload(scratch, 0, data.seed, s, length);
         transmitter.transmit(s + 1, scratchBuffer, 0, length);
+        if (0 === s) {
+            awaitReceivers();
+        }
         if (63 === (s & 63)) {
             Atomics.store(control, CONTROL_PROGRESS, s + 1);
         }
@@ -106,7 +126,9 @@ function receiver(): ReceiverResult {
         }
         error ??= checkPayload(source, index, data.seed, s, length);
         lastSequence = s;
-        accepted++;
+        if (0 === accepted++) {
+            Atomics.add(control, CONTROL_ACCEPTED, 1);
+        }
     };
 
     const handler: MessageHandler = {
@@ -116,6 +138,15 @@ function receiver(): ReceiverResult {
     };
 
     barrier();
+    for (let spins = 0; data.heldBack && 0 === Atomics.load(control, CONTROL_WAITING); spins++) {
+        if (1 === Atomics.load(control, CONTROL_DONE)) {
+            break;
+        }
+        if (spins > MAX_SPINS) {
+            throw new Error('heldBack: the transmitter neither waited nor finished');
+        }
+        backoff(spins);
+    }
     let stalled = false;
     let idle = 0;
     for (let iteration = 0; iteration < MAX_IDLE_RECEIVES && null === error; iteration++) {

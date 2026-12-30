@@ -783,6 +783,31 @@ describe('Term rebuild extra: scanners over padding and the term end', () => {
         }
     });
 
+    it('scanForAvailabilityInto answers what scanForAvailability packs', () => {
+        const termBuffer = new UnsafeBuffer(new ArrayBuffer(TERM_LENGTH));
+        const out = new Int32Array(2);
+        // data, then padding to the end of the term
+        const offset = TERM_LENGTH - 4096;
+        termBuffer.putInt(offset, 1000);
+        FrameDescriptor.frameType(termBuffer, offset, HeaderFlyweight.HDR_TYPE_DATA);
+        termBuffer.putInt(offset + 1024, 3072);
+        FrameDescriptor.frameType(termBuffer, offset + 1024, FrameDescriptor.PADDING_FRAME_TYPE);
+
+        for (const [at, maxLength] of [
+            [offset, 0],
+            [offset, 512],
+            [offset, 1024],
+            [offset, MTU],
+            [offset + 1024, MTU],
+            [0, MTU],
+        ] as const) {
+            const packed = TermScanner.scanForAvailability(termBuffer, at, maxLength);
+            TermScanner.scanForAvailabilityInto(termBuffer, at, maxLength, out);
+
+            expect([...out]).toEqual([TermScanner.available(packed), TermScanner.padding(packed)]);
+        }
+    });
+
     it('scanForAvailability at the last byte of the term, and with a max length of 0', () => {
         const termBuffer = newTerm();
         put(termBuffer, TERM_LENGTH - 32, 32);

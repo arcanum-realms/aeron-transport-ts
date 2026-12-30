@@ -9,8 +9,12 @@ import type { Publication } from '../../src/client/Publication.js';
 import type { Subscription } from '../../src/client/Subscription.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
 
-const MULTICAST_URI = 'aeron:udp?endpoint=224.20.30.39:24326|interface=localhost';
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_24326 = freeUdpPort();
+
+const MULTICAST_URI = `aeron:udp?endpoint=224.20.30.39:${PORT_24326}|interface=localhost`;
 
 const STREAM_ID = 1001;
 

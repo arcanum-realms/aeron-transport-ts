@@ -11,6 +11,7 @@ import { NativeResourceAgent } from '../../../src/driver/NativeResourceAgent.js'
 import type { NativeResourceAgentProxy } from '../../../src/driver/NativeResourceAgentProxy.js';
 import { ThreadingMode } from '../../../src/driver/ThreadingMode.js';
 import { EmbeddedRig } from '../../support/EmbeddedRig.js';
+import { freeUdpPort } from '../../support/Udp.js';
 
 type LookupCallback = (err: Error | null, address?: string, family?: number) => void;
 
@@ -192,7 +193,7 @@ describe('NativeResourceAgentLookupLifecycleRegression', () => {
             const driverProxy = rig.aeron.context().driverProxy() as DriverProxy;
             // written to the driver directly: the client's own look-up (which fills the cache) is bypassed
             for (let i = 0; i < 5; i++) {
-                driverProxy.addSubscription('aeron:udp?endpoint=many' + i + '.example:' + (40000 + i), 1001);
+                driverProxy.addSubscription('aeron:udp?endpoint=many' + i + '.example:' + freeUdpPort(), 1001);
             }
 
             let maxPending = 0;

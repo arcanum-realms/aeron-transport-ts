@@ -407,6 +407,24 @@ describe('send slot (D2, spec 4.2)', () => {
         await receiver.waitFor(1);
         expect(receiver.received[0]!.message.length).toBe(65504);
     });
+
+    // The JDK raises a small SO_SNDBUF when it makes the channel (Net.c, macOS; spec D140). An SO_SNDBUF of the channel is kept as it is.
+    it('the send buffer holds the largest datagram by default, and the length of the channel is kept Regression', () => {
+        expect((newOpenTransport().sendDatagramChannel as Socket).getSendBufferSize()).toBeGreaterThanOrEqual(65507);
+        expect(context.osDefaultSocketSndbufLength()).toBeGreaterThanOrEqual(65507);
+
+        const small = newOpenTransport({ sndbuf: 16384 }).sendDatagramChannel as Socket;
+        expect(small.getSendBufferSize()).toBe('linux' === process.platform ? 32768 : 16384);
+    });
+
+    it('a connected socket sends the largest datagram Regression', async () => {
+        const receiver = new Collector();
+        const transport = newOpenTransport({ connect: new InetSocketAddress(LOOPBACK, receiver.port) });
+
+        expect(transport.send(new UnsafeBuffer(new Uint8Array(65504).fill(7)), 0, 65504)).toBe(65504);
+        await receiver.waitFor(1);
+        expect(receiver.received[0]!.message.length).toBe(65504);
+    });
 });
 
 describe('deferred errors (D2, spec 4.2)', () => {

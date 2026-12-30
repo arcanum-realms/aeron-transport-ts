@@ -680,7 +680,7 @@ describe('LogBufferDescriptor extra: metadata accessors', () => {
             'endOfStreamPosition',
             128,
             (b) => LogBufferDescriptor.endOfStreamPosition(b),
-            (b, v) => LogBufferDescriptor.endOfStreamPosition(b, v),
+            (b, v) => LogBufferDescriptor.endOfStreamPositionRelease(b, v),
         ],
         [
             'untetheredWindowLimitTimeoutNs',

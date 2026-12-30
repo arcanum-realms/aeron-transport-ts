@@ -125,7 +125,7 @@ function exerciseEverything(): void {
                 sum[0] = sum[0]! + TermReader.read(term, 0, handler, 10, header, errorHandler);
                 header.buffer(term).offset(0);
                 sum[0] = sum[0]! + header.position();
-                LogBufferDescriptor.endOfStreamPosition(meta, termId * TERM_LENGTH + i);
+                LogBufferDescriptor.endOfStreamPositionRelease(meta, termId * TERM_LENGTH + i);
                 sum[0] = sum[0]! + LogBufferDescriptor.endOfStreamPosition(meta);
             }
         }
@@ -159,13 +159,12 @@ describe.each([
             expect(sum[0]).not.toBeNaN();
         });
 
-        // the getter (the image reads it on every poll) and the setter (the driver writes it once) are separate loops: the
-        // optional `value` of the Java overloads makes one function of both, and a loop that calls both asks V8 to
-        // inline the two bodies of a `long` operation into one function twice over (issue #19, spec 6)
+        // the getter (the image reads it on every poll) and the setter are functions and loops of their own: one function
+        // of both, as Java's overloads would be, is too large to inline (spec D127)
         it(title('endOfStreamPositionGet'), async () => {
             exerciseEverything();
             const meta = new UnsafeBuffer(backing.arrayBuffer(LogBufferDescriptor.LOG_META_DATA_LENGTH));
-            LogBufferDescriptor.endOfStreamPosition(meta, begin + 4096);
+            LogBufferDescriptor.endOfStreamPositionRelease(meta, begin + 4096);
             await expectNoAllocation((n) => {
                 let acc = 0;
                 for (let i = 0; i < n; i++) {
@@ -181,7 +180,7 @@ describe.each([
             const meta = new UnsafeBuffer(backing.arrayBuffer(LogBufferDescriptor.LOG_META_DATA_LENGTH));
             await expectNoAllocation((n) => {
                 for (let i = 0; i < n; i++) {
-                    LogBufferDescriptor.endOfStreamPosition(meta, begin + (i & 0xffff));
+                    LogBufferDescriptor.endOfStreamPositionRelease(meta, begin + (i & 0xffff));
                 }
                 sum[0] = begin;
             }, ITERATIONS);
@@ -235,14 +234,20 @@ describe.each([
             exerciseEverything();
             const term = filledTerm(backing, termId);
             const header = new Header(0, SHIFT).buffer(term);
-            await expectNoAllocation((n) => {
-                let acc = 0;
-                for (let i = 0; i < n; i++) {
-                    header.offset(0);
-                    acc += header.position() + header.termId();
-                }
-                sum[0] = acc;
-            }, ITERATIONS);
+            // `position()` returns a Java long: above 2^31 it is a heap number of 16 bytes where V8 does not inline the
+            // method into its caller, which depends on what it inlined before (spec D127)
+            await expectNoAllocation(
+                (n) => {
+                    let acc = 0;
+                    for (let i = 0; i < n; i++) {
+                        header.offset(0);
+                        acc += header.position() + header.termId();
+                    }
+                    sum[0] = acc;
+                },
+                ITERATIONS,
+                0 === termId ? 0 : 1,
+            );
             expect(sum[0]).not.toBeNaN();
         });
 
@@ -279,12 +284,14 @@ describe.each([
             exerciseEverything();
             const term = filledTerm(backing, termId);
             const header = new Header(0, SHIFT);
+            // the scanner in the sender's form: the packed outcome of a scan that ends in a padding frame is above 2^31
+            const scan = new Int32Array(2);
             await expectNoAllocation((n) => {
                 for (let i = 0; i < n; i++) {
                     const outcome = TermReader.read(term, 0, handler, 10, header, errorHandler);
                     sum[0] = sum[0]! + TermReader.fragmentsRead(outcome) + TermReader.offset(outcome);
-                    const scan = TermScanner.scanForAvailability(term, 0, 1408 + (i & 1) * 4096);
-                    sum[0] = sum[0]! + TermScanner.available(scan) + TermScanner.padding(scan);
+                    TermScanner.scanForAvailabilityInto(term, 0, 1408 + (i & 1) * 4096, scan);
+                    sum[0] = sum[0]! + scan[0]! + scan[1]!;
                 }
             }, ITERATIONS);
             expect(sum[0]).not.toBeNaN();

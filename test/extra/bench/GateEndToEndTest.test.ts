@@ -78,7 +78,6 @@ describe('GateEndToEnd', () => {
     /** `bench:gate` of the copy, HEAD of the copy as the base. */
     function gate(pairs: number, inject?: string, calibrate = false): GateRun {
         const args = [
-            '--experimental-transform-types',
             '--import',
             './test/support/workerRegister.mjs',
             '--no-warnings',

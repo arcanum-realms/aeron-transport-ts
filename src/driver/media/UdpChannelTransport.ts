@@ -43,6 +43,7 @@ import {
     InetSocketAddress,
     IOException,
     NetworkInterface,
+    raiseSndbufToLargestDatagram,
     StandardProtocolFamily,
 } from '../jdkNet.js';
 import type { MediaDriverContext } from '../MediaDriver.js';
@@ -272,11 +273,10 @@ export abstract class UdpChannelTransport implements AutoCloseable {
                     this._receiveDatagramChannel = this.newSocket(true);
                 }
 
-                // Java: bind(new InetSocketAddress(port)) on a channel with IP_MULTICAST_ALL off (spec D119). A node socket
-                // cannot turn the option off, so the socket is bound to the group instead and the kernel gives it that group
-                // only; it then no longer receives unicast to the port. This is unconditional except on Windows (which binds
-                // the wildcard address) and for an IPv6 link-local group (scope 2 or less) on a host without any usable interface;
-                // see multicastBindHost.
+                // Java: bind(new InetSocketAddress(port)) on a channel with IP_MULTICAST_ALL off (spec D119). Linux only: a
+                // node socket cannot turn the option off, so the socket is bound to the group instead and the kernel gives it
+                // that group only; it then no longer receives unicast to the port. Elsewhere the wildcard address is bound, as
+                // in Java; see multicastBindHost.
                 this.bindChecked(
                     this._receiveDatagramChannel,
                     this.endPointAddress.getPort(),
@@ -287,6 +287,16 @@ export abstract class UdpChannelTransport implements AutoCloseable {
                     ),
                 );
                 this.join(this._receiveDatagramChannel);
+
+                if (this.sendDatagramChannel !== this._receiveDatagramChannel) {
+                    // A node socket takes the multicast options once it is bound. This is the bind that node's connect makes.
+                    this.sendDatagramChannel.bind({ port: 0, exclusive: true });
+                    this.throwOpenError();
+                }
+
+                // Before the connect, as in Java: a connect chooses the source address of the socket, and it is the address
+                // of the channel's interface only when the option is set already (spec D28).
+                this.configureMulticastSend(this.sendDatagramChannel);
             } else {
                 this.bindAddress = this.portManager.getManagedPort(this._udpChannel, this.bindAddress);
                 this.bindChecked(
@@ -300,13 +310,13 @@ export abstract class UdpChannelTransport implements AutoCloseable {
                 this.connectChecked(this.sendDatagramChannel, this.connectAddress);
             }
 
-            if (isMulticast) {
-                // Java sets these before the connect. A node socket takes them once bound, and a connect binds it.
-                this.configureMulticastSend(this.sendDatagramChannel);
-            }
-
             if (0 !== this.socketSndbufLength()) {
                 this.sendDatagramChannel.setSendBufferSize(this.socketSndbufLength());
+            } else {
+                raiseSndbufToLargestDatagram(
+                    this.sendDatagramChannel,
+                    StandardProtocolFamily.INET6 === this._udpChannel.protocolFamily(),
+                );
             }
 
             if (0 !== this.socketRcvbufLength()) {
@@ -851,7 +861,10 @@ export abstract class UdpChannelTransport implements AutoCloseable {
     }
 
     /**
-     * The host a multicast receive socket is bound to: the group of the channel (D119), otherwise the wildcard (null). A
+     * The host a multicast receive socket is bound to: the wildcard (null) as in Java, but the group of the channel on
+     * Linux (D119). Only Linux has `IP_MULTICAST_ALL`: the other kernels give a socket the groups it joined and no other,
+     * and macOS refuses every send of a socket that is bound to a group (`EADDRNOTAVAIL`: the group would be the source
+     * address), so that a receiver there could not send its status messages. A
      * group of interface-local or link-local scope (`ffx1`, `ffx2`) is bound with the scope of the channel's interface
      * (`%name`), which the kernel needs for it; a multicast channel always has an interface (`UdpChannel.parse`
      * resolves one), so the wildcard is kept only when none is given.
@@ -861,7 +874,7 @@ export abstract class UdpChannelTransport implements AutoCloseable {
         endPointAddress: InetSocketAddress,
         multicastInterface: string | undefined,
     ): string | null {
-        if ('win32' === process.platform) {
+        if ('linux' !== process.platform) {
             return null;
         }
 
@@ -927,7 +940,17 @@ export abstract class UdpChannelTransport implements AutoCloseable {
 
     private join(socket: Socket): void {
         const group = UdpChannelTransport.hostAddress(this.endPointAddress);
-        socket.addMembership(group, this.multicastInterface());
+        const multicastInterface = this.multicastInterface();
+        try {
+            socket.addMembership(group, multicastInterface);
+        } catch (ex) {
+            // JDK (`Net.c`, joinOrDrop4): "workaround macOS bug where IP_ADD_MEMBERSHIP fails intermittently"
+            if ('darwin' !== process.platform || 'ENOMEM' !== codeOf(ex as Error)) {
+                throw ex;
+            }
+
+            socket.addMembership(group, multicastInterface);
+        }
     }
 
     /**

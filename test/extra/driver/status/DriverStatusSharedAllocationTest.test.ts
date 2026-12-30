@@ -31,12 +31,15 @@ function newManager(counters = 64): CountersManager {
 
 describe('DriverStatusSharedAllocationTest', () => {
     // Mutation: reportMeasurement allocates (a template string or an array per call).
+    // 'from 0' is the case of times that stay below 2^31, which needs no heap number: each cycle is 1,000 to 2,023 ns, so
+    // 1,000,000 of them end near 1.5e9 (2,000,000 end near 3e9, and the times above 2^31 were boxed where V8 did not
+    // inline the call: 4.6 bytes per iteration)
     it.each([
-        ['from 0', 0, 0],
-        ['from 2^40', BIG, BOUNDS.stallTrackerFromBig],
+        ['from 0', 0, 0, 1_000_000],
+        ['from 2^40', BIG, BOUNDS.stallTrackerFromBig, undefined],
     ] as const)(
         'DutyCycleStallTracker.measureAndUpdate %s on a shared counters buffer',
-        async (_name, start, bound) => {
+        async (_name, start, bound, iterations) => {
             const manager = newManager();
             const tracker = new DutyCycleStallTracker(manager.newCounter('max'), manager.newCounter('exceeded'), 1500);
             await expectNoAllocation(
@@ -47,7 +50,7 @@ describe('DriverStatusSharedAllocationTest', () => {
                         tracker.measureAndUpdate(now);
                     }
                 },
-                undefined,
+                iterations,
                 bound,
             );
             expect(tracker.cycleTimeThresholdExceededCount().get()).toBeGreaterThan(0);

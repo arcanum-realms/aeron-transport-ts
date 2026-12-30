@@ -29,7 +29,7 @@ import type { UdpChannel } from './media/UdpChannel.js';
 /**
  * Proxy for sending commands to the {@link DriverConductor}.
  *
- * @internal `@InternalApi` in Java
+ * `@InternalApi` in Java. Public declarations name it, so it stays in them.
  */
 export class DriverConductorProxy {
     private _driverConductor: DriverConductor | null = null;

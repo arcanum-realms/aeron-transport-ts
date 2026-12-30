@@ -1,6 +1,6 @@
 // Not in Agrona: the buffer accessors, wrap, copies and the ASCII number parsers allocate nothing per call, except
-// what a JS `number` forces. A minor garbage collection happens only after something is allocated, so the test counts
-// the collections over a long loop (the heap growth is not usable: a collection gives the garbage back).
+// what a JS `number` forces. See test/support/Allocation.ts for how a long loop
+// is measured.
 //
 // V8 boxes a number outside the 32-bit small integers (a long above 2^31, a double) in a heap number whenever it is
 // passed to or returned from a call that is not inlined; no JS code can avoid that. The loops over such values may

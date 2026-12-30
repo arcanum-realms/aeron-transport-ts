@@ -5,6 +5,7 @@ import { afterEach, describe, it } from 'vitest';
 import { Configuration } from '../../../src/driver/Configuration.js';
 import { DriverConductor } from '../../../src/driver/DriverConductor.js';
 import type { DriverConductorProxy } from '../../../src/driver/DriverConductorProxy.js';
+import type { NanoClock } from '../../../src/agrona/concurrent/NanoClock.js';
 import { MediaDriver } from '../../../src/driver/MediaDriver.js';
 import { NativeResourceAgent } from '../../../src/driver/NativeResourceAgent.js';
 import type { NativeResourceAgentProxy } from '../../../src/driver/NativeResourceAgentProxy.js';
@@ -12,6 +13,16 @@ import { ThreadingMode } from '../../../src/driver/ThreadingMode.js';
 import { ITERATIONS, expectNoAllocation } from '../../support/Allocation.js';
 import { DriverProxy } from '../../../src/client/DriverProxy.js';
 import { freeUdpPort } from '../../support/Udp.js';
+
+/**
+ * A clock whose time moves and stays a small integer (100 ns per read). The time of the system clock is above 2^31 after
+ * two seconds, and then the argument of `DutyCycleTracker.measureAndUpdate` is a heap number in every cycle where V8 does
+ * not inline that call (spec D141): the test measures what the conductor allocates beside it.
+ */
+function smallClock(): NanoClock {
+    let timeNs = 0;
+    return { nanoTime: () => (timeNs = (timeNs + 100) | 0) };
+}
 
 describe('DriverConductor allocation', () => {
     let conductor: DriverConductor;
@@ -26,6 +37,7 @@ describe('DriverConductor allocation', () => {
         const ctx = new MediaDriver.Context()
             .threadingMode(ThreadingMode.INVOKER)
             .timerIntervalNs(Configuration.DEFAULT_TIMER_INTERVAL_NS)
+            .nanoClock(smallClock())
             .conclude();
         agent = new NativeResourceAgent(ctx);
         (ctx.nativeResourceAgentProxy() as NativeResourceAgentProxy).nativeResourceAgent(agent);

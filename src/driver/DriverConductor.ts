@@ -186,8 +186,8 @@ abstract class ClientCommand extends Command {
  * spy subscriptions (`SpySubscriptionLink`), the counter commands (`CounterLink`, `onAddCounter`, `onAddStaticCounter`,
  * `onRemoveCounter`, `onNextAvailableSessionId`) and `DriverLog`.
  * <p>
- * The inner classes of Java reach the private members of the conductor. The members they use are public and
- * `@internal` here.
+ * The inner classes of Java reach the private members of the conductor. The members they use are public here and
+ * marked internal, one by one. (The tag itself must not stand in this comment: `stripInternal` would drop the class.)
  */
 export class DriverConductor implements Agent {
     private nextSessionId: number = BitUtil.generateRandomisedId();
@@ -2029,7 +2029,7 @@ export class DriverConductor implements Agent {
 
         // Acts like a release fence; so this should be the last statement to ensure that all above writes
         // are ordered before the eos-position.
-        LogBufferDescriptor.endOfStreamPosition(logMetaData, Number.MAX_SAFE_INTEGER);
+        LogBufferDescriptor.endOfStreamPositionRelease(logMetaData, Number.MAX_SAFE_INTEGER);
     }
 
     /** @internal */

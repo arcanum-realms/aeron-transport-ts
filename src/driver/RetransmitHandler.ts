@@ -157,6 +157,11 @@ export class RetransmitHandler {
         }
     }
 
+    /** Port-only: whether {@link processTimeouts} has anything to look at. */
+    public hasActiveRetransmits(): boolean {
+        return this.activeRetransmitCount > 0;
+    }
+
     /**
      * Called to process any outstanding timeouts.
      *

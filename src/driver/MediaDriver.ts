@@ -72,6 +72,7 @@ import { DriverConductorProxy } from './DriverConductorProxy.js';
 import { EmbeddedAgent } from './EmbeddedAgent.js';
 import { DefaultNameResolver } from './DefaultNameResolver.js';
 import type { DutyCycleTracker } from './DutyCycleTracker.js';
+import { raiseSndbufToLargestDatagram } from './jdkNet.js';
 import { MediaDriverVersion } from './MediaDriverVersion.js';
 import type { NameResolverAgent } from './NameResolverAgent.js';
 import type { CongestionControlSupplier } from './CongestionControlSupplier.js';
@@ -3170,6 +3171,7 @@ export class MediaDriverContext extends CommonContext {
         probe.on('error', () => {});
         try {
             probe.bind(0, '127.0.0.1');
+            raiseSndbufToLargestDatagram(probe, false);
             this._osDefaultSocketSndbufLength = probe.getSendBufferSize();
 
             probe.setSendBufferSize(Integer.MAX_VALUE);

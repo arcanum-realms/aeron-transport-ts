@@ -124,7 +124,7 @@ export class Sender implements Agent {
         }
 
         const shortSendsBefore = this.shortSends.get();
-        const bytesSent = this.doSend(nowNs);
+        const bytesSent = this.doSend();
         let bytesReceived = 0;
 
         if (
@@ -220,7 +220,7 @@ export class Sender implements Agent {
         this.resolutionChanges.getAndAddRelease(1);
     }
 
-    private doSend(nowNs: number): number {
+    private doSend(): number {
         let bytesSent = 0;
         const publications = this.networkPublications;
         const length = publications.length;
@@ -232,14 +232,17 @@ export class Sender implements Agent {
         }
 
         for (let i = startingIndex; i < length; i++) {
-            bytesSent += (publications[i] as NetworkPublication).send(nowNs);
+            bytesSent += (publications[i] as NetworkPublication).sendNow();
         }
 
         for (let i = 0; i < startingIndex; i++) {
-            bytesSent += (publications[i] as NetworkPublication).send(nowNs);
+            bytesSent += (publications[i] as NetworkPublication).sendNow();
         }
 
-        this.totalBytesSent.getAndAddRelease(bytesSent);
+        if (0 !== bytesSent) {
+            // an idle cycle adds nothing, and the read of the total can cost a heap number
+            this.totalBytesSent.getAndAddRelease(bytesSent);
+        }
 
         return bytesSent;
     }

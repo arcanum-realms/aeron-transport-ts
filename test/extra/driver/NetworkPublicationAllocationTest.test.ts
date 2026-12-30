@@ -12,6 +12,13 @@ import { Configuration } from '../../../src/driver/Configuration.js';
 import { expectNoAllocation } from '../../support/Allocation.js';
 import { SenderRig } from '../../support/SenderRig.js';
 
+// Without inlining, at a large position and time (spec D127, D141): a data frame makes two heap numbers of the byte
+// counter, its read and its new value, on every version, and from node 25 one more of the sender's time. An idle cycle
+// makes none on node 22 and, from node 25, the one of the time.
+const NO_INLINING = undefined !== process.env['AERON_TEST_NO_INLINING'];
+const ONE_MORE = Number(process.versions.node.split('.')[0]) > 22 ? 1 : 0;
+const IDLE_HEAP_NUMBERS = NO_INLINING ? ONE_MORE : 0;
+const DATA_HEAP_NUMBERS = NO_INLINING ? 2 + ONE_MORE : 0;
 const ITERATIONS = 300_000;
 const FRAME = 1024;
 const FRAMES = 40;
@@ -95,6 +102,61 @@ describe('NetworkPublicationAllocationTest', () => {
         }, ITERATIONS / 2);
 
         expect(heartbeats() - before).toBeGreaterThan(ITERATIONS / 2);
+    });
+
+    it('an idle cycle at a large position and time allocates nothing Regression', async () => {
+        const termCount = 2 ** 24;
+        rig = new SenderRig({ startTermCount: termCount });
+        rig.clock.update(2 ** 45);
+        rig.sender.onStart(); // as the runner does: else the first cycle lasts 2^45 ns, a maximum above 2^31
+        rig.sender.doWork();
+        rig.sendStatusMessageAt((rig.initialTermId + termCount) | 0, 0, 32768);
+        sink = new SinkSocket();
+        rig.endpoint.sendDatagramChannel = sink as unknown as Socket;
+        const sender = rig.sender;
+
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    sender.doWork();
+                }
+            },
+            ITERATIONS,
+            IDLE_HEAP_NUMBERS,
+        );
+    });
+
+    it('data frames at a large position and time allocate nothing', async () => {
+        const termCount = 2 ** 24;
+        rig = new SenderRig({ startTermCount: termCount });
+        rig.clock.update(2 ** 45);
+        rig.sender.onStart();
+        rig.sender.doWork();
+        rig.sendStatusMessageAt((rig.initialTermId + termCount) | 0, 0, 32768);
+        for (let i = 0; i < FRAMES; i++) {
+            rig.producer.offer(new Uint8Array(992));
+        }
+        sink = new SinkSocket();
+        rig.endpoint.sendDatagramChannel = sink as unknown as Socket;
+        const start = termCount * rig.termLength;
+        rig.senderLimit.set(start + FRAMES * FRAME);
+        const sender = rig.sender;
+        const position = rig.senderPosition;
+
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    if (0 === i % FRAMES) {
+                        position.set(start);
+                    }
+                    sender.doWork();
+                }
+            },
+            ITERATIONS,
+            DATA_HEAP_NUMBERS,
+        );
+
+        expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
     });
 
     it('a retransmit allocates nothing', async () => {

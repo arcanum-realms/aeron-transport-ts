@@ -8,9 +8,14 @@ import { LogBufferDescriptor } from '../../src/client/logbuffer/LogBufferDescrip
 import type { Publication } from '../../src/client/Publication.js';
 import { systemTests } from '../support/SystemTests.js';
 import type { SystemTests, TestClient, TestNode } from '../support/SystemTests.js';
+import { freeUdpPort } from '../support/Udp.js';
 
-const URI = 'aeron:udp?endpoint=localhost:23456';
-const URI_WITH_INTERFACE_PORT = 'aeron:udp?endpoint=localhost:23456|interface=localhost:24567';
+/** Ports of this file's own, where the Java test has the fixed port in the name. */
+const PORT_23456 = freeUdpPort();
+const PORT_24567 = freeUdpPort();
+
+const URI = `aeron:udp?endpoint=localhost:${PORT_23456}`;
+const URI_WITH_INTERFACE_PORT = `aeron:udp?endpoint=localhost:${PORT_23456}|interface=localhost:${PORT_24567}`;
 
 const STREAM_ID = 1001;
 

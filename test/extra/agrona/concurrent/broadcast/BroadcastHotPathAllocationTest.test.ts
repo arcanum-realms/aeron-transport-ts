@@ -1,7 +1,6 @@
 // Not in Agrona: transmit, receiveNext with its getters and validate, and CopyBroadcastReceiver.receive allocate nothing
-// per message over a SharedArrayBuffer (spec 5.3, D16); the handler of the copy receiver only sums. A minor garbage
-// collection happens only after something is allocated, so the test counts the collections over a long loop (see
-// test/support/Allocation.ts). Each case runs over an ArrayBuffer and a SharedArrayBuffer, from position 0, where it
+// per message over a SharedArrayBuffer (spec 5.3, D16); the handler of the copy receiver only sums. See
+// test/support/Allocation.ts for how a long loop is measured. Each case runs over an ArrayBuffer and a SharedArrayBuffer, from position 0, where it
 // allocates nothing, and from 2^40 (the `LargePosition` cases), where the positions are outside V8's 31-bit small
 // integers and are boxed into heap numbers across calls that are not inlined (issue #19).
 import { describe, it } from 'vitest';

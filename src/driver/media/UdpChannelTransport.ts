@@ -901,13 +901,25 @@ export abstract class UdpChannelTransport implements AutoCloseable {
     }
 
     /**
+     * The JDK gives an IPv6 socket an IPv4 address as an IPv6 one (`NET_InetAddressToSockaddr`): the wildcard as `::`,
+     * any other mapped. Node refuses it with `EINVAL` (spec D142).
+     */
+    private hostForSocket(host: string): string {
+        if (StandardProtocolFamily.INET6 !== this._udpChannel.protocolFamily() || host.includes(':')) {
+            return host;
+        }
+
+        return '0.0.0.0' === host ? '::' : '::ffff:' + host;
+    }
+
+    /**
      * Bind, which with the synchronous lookup reports a failure as an `'error'` event inside the call (N6): rethrown here.
      */
     private bindChecked(socket: Socket, port: number, host: string | null): void {
         if (null === host) {
             socket.bind(port);
         } else {
-            socket.bind(port, host);
+            socket.bind(port, this.hostForSocket(host));
         }
 
         this.throwOpenError();
@@ -919,7 +931,7 @@ export abstract class UdpChannelTransport implements AutoCloseable {
      * failed transport ignores.
      */
     private connectChecked(socket: Socket, address: InetSocketAddress): void {
-        socket.connect(address.getPort(), UdpChannelTransport.hostAddress(address));
+        socket.connect(address.getPort(), this.hostForSocket(UdpChannelTransport.hostAddress(address)));
         this.throwOpenError();
         try {
             socket.remoteAddress();

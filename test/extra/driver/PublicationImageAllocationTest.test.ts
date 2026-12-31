@@ -164,17 +164,29 @@ describe('PublicationImageAllocationTest', () => {
 
     it('Receiver.doWork at rest: idle cycles, the status message that repeats on its timeout, nothing else', async () => {
         newRig();
-        const receiver = rig.receiver;
-        const clock = rig.clock;
-        const sentBefore = sink.sends;
+        let sentBefore = sink.sends;
         let work = 0;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                clock.advance(1000);
-                work += receiver.doWork();
-            }
-        }, ITERATIONS);
+        await expectNoAllocation(
+            (n) => {
+                const { receiver, clock } = rig;
+                for (let i = 0; i < n; i++) {
+                    clock.advance(1000);
+                    work += receiver.doWork();
+                }
+            },
+            ITERATIONS,
+            0,
+            // a new rig for each measurement: the clock passes 2^31 in the fifth (issue #92), and the image keeps the
+            // time of its last status message, so that the clock cannot be put back alone
+            () => {
+                expect(rig.errors).toEqual([]);
+                rig.close();
+                newRig();
+                sentBefore = sink.sends;
+                work = 0;
+            },
+        );
 
         // the clock went over the 200 ms timeout: a status message, and no other work
         expect(sink.sends - sentBefore).toBeGreaterThanOrEqual(1);

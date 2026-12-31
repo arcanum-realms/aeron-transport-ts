@@ -297,6 +297,12 @@ send scratch are preallocated, and no closure is created per frame. Node's
 The port's own code allocates nothing per datagram. The benches report allocations per message, so the `dgram`
 floor stays visible (§4.2).
 
+The allocation tests use `expectNoAllocation` (`test/support/Allocation.ts`), which repeats a measurement that was lost
+to a collection from outside. A loop whose state grows (a clock, a position, a counter, a total) passes it a `restart`,
+so that no attempt goes on from the last one past 2^31, where those values are heap numbers (D127, issue #92). The
+standing check, run after a change of the helper or of a test that uses it: with `SPOIL_ALLOCATION_ATTEMPTS=1` in the
+environment every check loses all its attempts but the last, and every test file that uses the helper must still pass.
+
 ### 5.4 TypeScript paradigm, Java logic
 The code is the Java code expressed in TypeScript, not a redesign. The same classes, fields, branches, loops and
 early returns appear in the same order. TypeScript idioms are used only where Java has no direct equivalent:

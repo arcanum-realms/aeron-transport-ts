@@ -57,6 +57,14 @@ function newRig(): number {
     return end;
 }
 
+/**
+ * Puts the counter of the bytes sent back to 0, before each measurement: 6 of them pass 2^31, above which the counter is
+ * two heap numbers per data frame (spec D127, issue #92).
+ */
+function restartBytesSent(): void {
+    (rig.context.systemCounters() as SystemCounters).get(SystemCounterDescriptor.BYTES_SENT).set(0);
+}
+
 afterEach(() => {
     expect(rig.errors).toEqual([]);
     rig.close();
@@ -68,14 +76,19 @@ describe('NetworkPublicationAllocationTest', () => {
         const sender = rig.sender;
         const position = rig.senderPosition;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                if (position.get() >= end) {
-                    position.set(0);
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    if (position.get() >= end) {
+                        position.set(0);
+                    }
+                    sender.doWork();
                 }
-                sender.doWork();
-            }
-        }, ITERATIONS);
+            },
+            ITERATIONS,
+            0,
+            restartBytesSent,
+        );
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
     });
@@ -154,6 +167,7 @@ describe('NetworkPublicationAllocationTest', () => {
             },
             ITERATIONS,
             DATA_HEAP_NUMBERS,
+            restartBytesSent,
         );
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
@@ -166,11 +180,17 @@ describe('NetworkPublicationAllocationTest', () => {
         const publication = rig.publication;
         const termId = rig.initialTermId;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                publication.resend(termId, (i & 15) * FRAME, 2 * FRAME);
-            }
-        }, ITERATIONS);
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    publication.resend(termId, (i & 15) * FRAME, 2 * FRAME);
+                }
+            },
+            ITERATIONS,
+            0,
+            // the counter of the retransmitted bytes passes 2^31 in the third measurement (issue #92)
+            () => rig.retransmittedBytes.set(0),
+        );
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS);
     });

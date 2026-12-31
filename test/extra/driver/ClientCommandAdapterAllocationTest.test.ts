@@ -186,10 +186,16 @@ describe('ClientProxy hot path allocation', () => {
         ['onUnavailableImage', () => proxy.onUnavailableImage(12, 13, 1003, CHANNEL)],
         ['onClientTimeout', () => proxy.onClientTimeout(12)],
     ])('%s allocates nothing', async (_name, respond) => {
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                respond();
-            }
-        }, ITERATIONS);
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    respond();
+                }
+            },
+            ITERATIONS,
+            0,
+            // the cases share the buffer, whose tail counter passes 2^31 (issue #92): an empty one for each measurement
+            () => transmitterBuffer.setMemory(0, transmitterBuffer.capacity(), 0),
+        );
     });
 });

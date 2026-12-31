@@ -5,6 +5,8 @@
 // allocated are compared with those of a control loop (see measure): not the number of collections, which depends on
 // the size of the young generation. Used by test/extra/agrona/HotPathAllocationTest and
 // test/extra/client/protocol/FlyweightsHotPathAllocationTest among others.
+// A loop whose state grows passes a `restart` (see expectNoAllocation). The standing check that it does (spec 5.3):
+// `SPOIL_ALLOCATION_ATTEMPTS=1 npx vitest run --project parallel <the files that use this helper>`, all green.
 // V8 boxes a number outside the 32-bit small integers (a long above 2^31, a double) in a heap number whenever it is
 // passed to or returned from a call that is not inlined; no JS code can avoid that, so a loop may be allowed a number
 // of heap numbers per iteration, measured against a control loop that allocates exactly one per iteration.
@@ -90,6 +92,9 @@ function youngBytesOf({ heapSpaceStatistics }: YoungSpaces): number {
     return bytes;
 }
 
+/** Whether the measurement in progress is to be lost to a collection from outside the loop (see SPOILED_ATTEMPTS). */
+let spoiling = false;
+
 /**
  * The minor collections, the bytes allocated in the young generation, its growth and of the whole heap while `run(iterations)` runs, after a warm up.
  *
@@ -149,6 +154,9 @@ export async function measure(
     const optimizedBefore = isOptimized(run);
     const profiler = new v8.GCProfiler();
     profiler.start();
+    if (spoiling) {
+        gc();
+    }
 
     run(iterations);
 
@@ -253,8 +261,10 @@ async function measureOptimized(
     iterations: number,
     settle: boolean,
     attempts: string[],
+    restart?: () => void,
 ): Promise<Awaited<ReturnType<typeof measure>>> {
     for (let extraWarmUps = 0; extraWarmUps < MAX_UNOPTIMIZED; extraWarmUps++) {
+        restart?.();
         const measured = await measure(run, iterations, settle, extraWarmUps);
         if (measured.optimized) {
             return measured;
@@ -269,6 +279,13 @@ const MIN_CONTROL_COLLECTIONS = 16;
 /** What a loop may allocate beside its heap numbers, as a part of the control's bytes (a rotation of the log makes a few). */
 const CONTROL_SLACK = 1 / 8;
 export const MAX_ATTEMPTS = 6;
+/**
+ * The check against tests whose state goes on from one attempt to the next (issue #92), off by default: with the
+ * environment variable `SPOIL_ALLOCATION_ATTEMPTS` set, every check of `expectNoAllocation` loses all its attempts but
+ * the last: each of them sees a full collection inside the measured window and does not count. A loop that only passes
+ * from its first state then fails, unless its `restart` puts it back.
+ */
+const SPOILED_ATTEMPTS = process.env['SPOIL_ALLOCATION_ATTEMPTS'] ? MAX_ATTEMPTS - 1 : 0;
 
 /**
  * An eighth of a heap number: a loop that allocates a number in only some of its iterations is seen too. Loops that
@@ -320,18 +337,26 @@ async function measureAttempts(
     maxAllocated: number | null,
     retainedGrowth: number,
     attempts: string[],
+    restart?: () => void,
 ): Promise<boolean> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const spoiled = attempt < SPOILED_ATTEMPTS;
+        spoiling = spoiled;
         const { collections, allCollections, allocated, youngGrowth, heapGrowth, detail } = await measureOptimized(
             run,
             n,
             null === maxAllocated,
             attempts,
+            restart,
         );
+        spoiling = false;
         // the detail of every attempt goes into the failure message (issue #42): a flake under load names its numbers
         attempts.push(
             `#${attempt + 1}: ${allocated} B allocated, ${collections} collections, heap growth ${heapGrowth} B (young ${youngGrowth} B), ${detail}`,
         );
+        if (spoiled) {
+            continue;
+        }
         if (
             null === maxAllocated ? 0 === allCollections && youngGrowth <= maxYoungGrowth(n) : allocated <= maxAllocated
         ) {
@@ -365,16 +390,21 @@ function expectLoopOfItsOwn(run: (iterations: number) => void): void {
  * iteration) causes at least 16 minor collections, so that the comparison has resolution, and the loop must allocate no
  * more than `heapNumbers` times the control's bytes, plus an eighth of them. The loop is measured up to 6 times and one
  * must pass (see measureAttempts); the control is measured once.
+ *
+ * `restart` puts the state of the loop back to its start, before the warm up of every measurement. A loop that advances a
+ * clock or a position needs it: without it each attempt goes on where the last one stopped, and past 2^31 every such value
+ * that crosses a call is a heap number (spec D127). One attempt lost to a collection from outside then failed them all (issue #92).
  */
 export async function expectNoAllocation(
     run: (iterations: number) => void,
     iterations = ITERATIONS,
     heapNumbers = 0,
+    restart?: () => void,
 ): Promise<void> {
     expectLoopOfItsOwn(run);
     if (0 === heapNumbers) {
         const attempts: string[] = [];
-        const passed = await measureAttempts(run, iterations, null, MIN_RETAINED_HEAP_GROWTH, attempts);
+        const passed = await measureAttempts(run, iterations, null, MIN_RETAINED_HEAP_GROWTH, attempts, restart);
         expect(
             passed,
             `allocation over ${iterations} iterations (no collection and at most ${maxYoungGrowth(iterations)} B of young generation growth); attempts ${attempts.join('; ')}`,
@@ -398,6 +428,7 @@ export async function expectNoAllocation(
         maxAllocated,
         Math.max(MIN_RETAINED_HEAP_GROWTH, 2 * measured.heapGrowth),
         attempts,
+        restart,
     );
     expect(
         passed,

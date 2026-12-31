@@ -1,6 +1,7 @@
 // Extra tests of T16 (port-only, spec 5.3): the NAK of a gap that stays open and the gap fill of an unreliable image
 // allocate nothing in the port's code.
 import type { Socket } from 'node:dgram';
+import vm from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
 import { LogBufferDescriptor } from '../../../src/client/logbuffer/LogBufferDescriptor.js';
@@ -10,9 +11,17 @@ import { expectNoAllocation } from '../../support/Allocation.js';
 import { ReceiverRig } from '../../support/ReceiverRig.js';
 
 const ITERATIONS = 300_000;
-/** A long run: 2 million iterations of 600 ns on the clock stay below 2^31, which V8 keeps in a small integer. */
+/** Iterations of a long run. */
 const LONG_RUN = 2_000_000;
+/**
+ * The time of one step of the long run, which makes two. The helper runs at most 8.1 million iterations between two restarts
+ * (its warm ups included), so the clock stays below 2^31, which V8 keeps in a small integer, and so do the positions (128 bytes each).
+ */
+const LONG_RUN_STEP_NS = 100;
 const MASK = LogBufferDescriptor.TERM_MIN_LENGTH - 1;
+
+// after the import of the helper, which exposes it
+const gc = vm.runInNewContext('gc') as () => void;
 
 class SinkSocket {
     public sends = 0;
@@ -53,7 +62,7 @@ afterEach(() => {
 
 describe('PublicationImageLossAllocationTest', () => {
     it('the NAK of a gap that stays open, repeated at the retry delay', async () => {
-        newRig({ lossRetryDelayNs: 1000 });
+        newRig({ lossRetryDelayNs: 100 });
         const image = rig.image;
         const receiver = rig.receiver;
         const clock = rig.clock;
@@ -63,7 +72,7 @@ describe('PublicationImageLossAllocationTest', () => {
 
         await expectNoAllocation((n) => {
             for (let i = 0; i < n; i++) {
-                clock.advance(1000);
+                clock.advance(100);
                 image.trackRebuild(clock.nanoTime()); // the gap is reported again: its retry delay is over
                 receiver.doWork(); // and the NAK is sent
             }
@@ -94,10 +103,10 @@ describe('PublicationImageLossAllocationTest', () => {
                 header.termId((initialTermId + (position >>> 16)) | 0);
                 endpoint.onMessage(bytes, ReceiverRig.SOURCE);
                 receiver.doWork();
-                clock.advance(1000);
+                clock.advance(100);
                 image.trackRebuild(clock.nanoTime()); // the gap is found
                 receiver.doWork(); // and filled with a padding frame
-                clock.advance(1000);
+                clock.advance(100);
                 image.trackRebuild(clock.nanoTime());
                 subscriber.setRelease(rebuild.get());
                 pairs++;
@@ -110,45 +119,73 @@ describe('PublicationImageLossAllocationTest', () => {
     });
     // Issue #43: the NAK and the insert of the retransmit in one loop, last in the file, so that it runs in whatever state
     // of the optimizing compiler the tests before it have left, and for 2 million iterations (7 times the others). The
-    // frame after the lost one arrives, the gap is found and NAKed, and the retransmit fills it. The clock of the run
-    // stays below 2^31 (2 million iterations of 600 ns): above it every `clock.nanoTime()` that the loop passes to a call is
-    // a heap number, which is the loop's own and is where the 2 to 3 minor collections of longer runs came from (the
-    // first version of this loop advanced the clock by 2,000 ns, and passed 2^31 after a million iterations).
-    it('Adversarial: the NAK of a gap and the insert of its retransmit, over many terms, run last in the file', async () => {
-        newRig({ lossRetryDelayNs: 300 });
-        const { bytes, header } = frameHeader(64);
-        const image = rig.image;
-        const receiver = rig.receiver;
-        const clock = rig.clock;
-        const endpoint = rig.endpoint;
-        const subscriber = rig.subscriberPosition;
-        const rebuild = rig.rebuildPosition;
-        const initialTermId = rig.initialTermId;
+    // frame after the lost one arrives, the gap is found and NAKed, and the retransmit fills it. Every measurement has a new
+    // rig: above 2^31 each time or position that crosses a call is a heap number (spec D127), and the clock of a second
+    // attempt that went on from the first passed that (issue #92).
+    async function expectNoAllocationForLossAndRetransmit(stepNs: number, attemptsToSpoil: number): Promise<void> {
+        newRig({ lossRetryDelayNs: stepNs });
+        let { bytes, header } = frameHeader(64);
         let pairs = 0;
-
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                const position = 128 * pairs;
-                header.termOffset((position + 64) & MASK); // the frame after the lost one
-                header.termId((initialTermId + ((position + 64) >>> 16)) | 0);
-                endpoint.onMessage(bytes, ReceiverRig.SOURCE);
-                receiver.doWork();
-                clock.advance(300);
-                image.trackRebuild(clock.nanoTime()); // the gap is found
-                receiver.doWork(); // and NAKed
-                header.termOffset(position & MASK); // the retransmit
-                header.termId((initialTermId + (position >>> 16)) | 0);
-                endpoint.onMessage(bytes, ReceiverRig.SOURCE);
-                receiver.doWork();
-                clock.advance(300);
-                image.trackRebuild(clock.nanoTime());
-                subscriber.setRelease(rebuild.get());
-                pairs++;
+        const restart = (): void => {
+            expect(rig.errors).toEqual([]);
+            rig.close();
+            newRig({ lossRetryDelayNs: stepNs });
+            ({ bytes, header } = frameHeader(64));
+            pairs = 0;
+        };
+        let toSpoil = attemptsToSpoil;
+        // A collection that is not the loop's own: the attempt does not count. The warm ups before it collect too, so that
+        // the measured run is not deoptimised by a branch that it had not seen.
+        const endOfRun = (n: number): void => {
+            if (toSpoil > 0) {
+                gc();
+                toSpoil -= LONG_RUN === n ? 1 : 0;
             }
-        }, LONG_RUN);
+        };
 
+        await expectNoAllocation(
+            (n) => {
+                const { image, receiver, clock, endpoint, initialTermId } = rig;
+                const subscriber = rig.subscriberPosition;
+                const rebuild = rig.rebuildPosition;
+                for (let i = 0; i < n; i++) {
+                    const position = 128 * pairs;
+                    header.termOffset((position + 64) & MASK); // the frame after the lost one
+                    header.termId((initialTermId + ((position + 64) >>> 16)) | 0);
+                    endpoint.onMessage(bytes, ReceiverRig.SOURCE);
+                    receiver.doWork();
+                    clock.advance(stepNs);
+                    image.trackRebuild(clock.nanoTime()); // the gap is found
+                    receiver.doWork(); // and NAKed
+                    header.termOffset(position & MASK); // the retransmit
+                    header.termId((initialTermId + (position >>> 16)) | 0);
+                    endpoint.onMessage(bytes, ReceiverRig.SOURCE);
+                    receiver.doWork();
+                    clock.advance(stepNs);
+                    image.trackRebuild(clock.nanoTime());
+                    subscriber.setRelease(rebuild.get());
+                    pairs++;
+                }
+                endOfRun(n);
+            },
+            LONG_RUN,
+            0,
+            restart,
+        );
+
+        expect(toSpoil).toBe(0);
         expect(rig.counter(SystemCounterDescriptor.NAK_MESSAGES_SENT)).toBeGreaterThanOrEqual(pairs);
         expect(rig.rebuildPosition.get()).toBe(pairs * 128);
         expect(pairs * 128).toBeGreaterThan(8 * LogBufferDescriptor.TERM_MIN_LENGTH);
+        expect(rig.clock.nanoTime()).toBeLessThan(2 ** 31);
+    }
+
+    it('aSpoiledAttemptDoesNotMoveTheLossLoopPastTheSmallIntegersRegression', async () => {
+        // two measurements at 600 ns per iteration pass 2^31, one does not
+        await expectNoAllocationForLossAndRetransmit(300, 1);
+    });
+
+    it('Adversarial: the NAK of a gap and the insert of its retransmit, over many terms, run last in the file', async () => {
+        await expectNoAllocationForLossAndRetransmit(LONG_RUN_STEP_NS, 0);
     });
 });

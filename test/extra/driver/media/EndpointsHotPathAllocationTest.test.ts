@@ -382,12 +382,20 @@ describe('the send path allocates nothing per datagram', () => {
         const target = new InetSocketAddress(LOOPBACK, 4444);
         let sent = 0;
 
-        await expectNoAllocation((n) => {
-            for (let i = 0; i < n; i++) {
-                sent += endpoint.send(buffer, 0, 1408);
-                sent += endpoint.sendTo(buffer, 0, 1408, target);
-            }
-        }, ITERATIONS);
+        await expectNoAllocation(
+            (n) => {
+                for (let i = 0; i < n; i++) {
+                    sent += endpoint.send(buffer, 0, 1408);
+                    sent += endpoint.sendTo(buffer, 0, 1408, target);
+                }
+            },
+            ITERATIONS,
+            0,
+            // the sum of the bytes passes 2^31 within the second measurement (issue #92)
+            () => {
+                sent = 0;
+            },
+        );
 
         expect(sent).toBeGreaterThan(0);
         expect(sent % 2816).toBe(0);

@@ -1,10 +1,13 @@
 // Regression tests of test/support/Allocation.ts: it counted minor collections only, so a loop that allocated one heap
 // number (16 bytes) per iteration passed whenever the young generation was larger than its garbage.
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { expectNoAllocation } from '../../support/Allocation.js';
 
 // after the import of the helper, which allows the intrinsics
 const deoptimize = new Function('f', '%DeoptimizeFunction(f);') as (f: unknown) => void;
+
+const gc = vm.runInNewContext('gc') as () => void;
 
 const SPOILED_ITERATIONS = 500_000;
 /** How many measured runs of `keptUnoptimised` are still to be spoiled. */
@@ -57,6 +60,31 @@ function boxesEverySecondTime(n: number): void {
         if (0 === (i & 1)) {
             boxed = i + 0.5;
         }
+    }
+}
+
+const CLOCK_ITERATIONS = 2_000_000;
+let nowNs = 0;
+let lastNs = 0;
+let collectionsToAdd = 0;
+
+/**
+ * Keeps a time that it advances by 600 ns: no allocation below 2^31, which one measurement does not reach, and heap numbers
+ * above. Its first `collectionsToAdd` measured runs see a collection that is not their own.
+ */
+function keepsTheTime(n: number): void {
+    for (let i = 0; i < n; i++) {
+        nowNs += 600;
+        lastNs = nowNs;
+    }
+    endOfRun(n);
+}
+
+/** Collects in the warm ups too, so that a measured run is not deoptimised by a branch that it had not seen. */
+function endOfRun(n: number): void {
+    if (collectionsToAdd > 0) {
+        gc();
+        collectionsToAdd -= CLOCK_ITERATIONS === n ? 1 : 0;
     }
 }
 
@@ -115,6 +143,23 @@ describe('AllocationHelperRegression', () => {
         // the loop of the callee ran in a lower tier, where a double that crosses a call is a heap number, until V8 replaced it
         await expect(expectNoAllocation((n) => allocatesNothing(n))).rejects.toThrow(/no loop of its own/);
         await expect(expectNoAllocation((n) => boxesOneNumber(n), 300_000, 1)).rejects.toThrow(/no loop of its own/);
+    });
+
+    it('everyAttemptStartsFromTheRestartedStateRegression', async () => {
+        nowNs = 0;
+        collectionsToAdd = 5; // all attempts but the last
+        await expectNoAllocation(keepsTheTime, CLOCK_ITERATIONS, 0, () => {
+            nowNs = 0;
+        });
+        expect(collectionsToAdd).toBe(0);
+        expect(lastNs).toBeLessThan(2 ** 31);
+
+        // and the check still sees the heap numbers of a loop that starts above 2^31
+        await expect(
+            expectNoAllocation(keepsTheTime, CLOCK_ITERATIONS, 0, () => {
+                nowNs = 2 ** 31;
+            }),
+        ).rejects.toThrow(/allocat/);
     });
 
     it('aLoopThatIsNeverOptimisedFailsAndSaysSoRegression', async () => {

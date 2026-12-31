@@ -917,6 +917,31 @@ describe('open and close', () => {
         await receiver.waitFor(1);
         expect(receiver.bytes(0)).toBe('v6');
     });
+
+    it('anIpv6TransportBindsTheIpv4WildcardAsTheIpv6OneRegression', async (ctx) => {
+        if (!hasIpv6Loopback()) {
+            skipUnlessRequired(ctx, 'no IPv6 loopback on this host');
+        }
+
+        // what a publication to an IPv6 endpoint gets when its channel has no interface
+        const receiver = new Collector('udp6');
+        const udpChannel = channel('aeron:udp?endpoint=[::1]:' + receiver.port);
+        const transport = new TestTransport(
+            udpChannel,
+            udpChannel.remoteData(),
+            udpChannel.localData(),
+            udpChannel.remoteData(),
+            noPortManager,
+            context,
+        );
+        transports.push(transport);
+        transport.openDatagramChannel(null);
+
+        expect(transport.isConnected()).toBe(true);
+        expect(transport.send(bufferOf('v6'), 0, 2)).toBe(2);
+        await receiver.waitFor(1);
+        expect(receiver.bytes(0)).toBe('v6');
+    });
 });
 
 describe('two transports over loopback (the real path)', () => {

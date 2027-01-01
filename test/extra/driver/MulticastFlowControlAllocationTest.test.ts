@@ -4,8 +4,6 @@
 // is boxed.
 import { describe, expect, it } from 'vitest';
 import { UnsafeBuffer } from '../../../src/agrona/concurrent/UnsafeBuffer.js';
-import { SystemCounterDescriptor } from '../../../src/driver/status/SystemCounterDescriptor.js';
-import type { SystemCounters } from '../../../src/driver/status/SystemCounters.js';
 import { CountersManager } from '../../../src/agrona/concurrent/status/CountersManager.js';
 import { CountersReader } from '../../../src/agrona/concurrent/status/CountersReader.js';
 import { ErrorFlyweight } from '../../../src/client/protocol/ErrorFlyweight.js';
@@ -242,14 +240,6 @@ describe('MDC sender paths', () => {
         return { rig, sink, end };
     }
 
-    /**
-     * Puts the counter of the bytes sent back to 0, before each measurement: 6 of them pass 2^31, above which the counter
-     * is heap numbers in every data frame (spec D127, issue #92).
-     */
-    function restartBytesSent(rig: SenderRig): () => void {
-        return () => (rig.context.systemCounters() as SystemCounters).get(SystemCounterDescriptor.BYTES_SENT).set(0);
-    }
-
     it.each([1, 4, 16])('the destination timeout check of %i destinations allocates nothing', async (destinations) => {
         const { rig } = newMdcRig(destinations);
         const nowNs = rig.clock.nanoTime();
@@ -269,19 +259,14 @@ describe('MDC sender paths', () => {
         const { rig, sink, end } = newMdcRig(destinations);
         const position = rig.senderPosition;
         try {
-            await expectNoAllocation(
-                (n) => {
-                    for (let i = 0; i < n; i++) {
-                        if (position.get() >= end) {
-                            position.set(0);
-                        }
-                        rig.sender.doWork();
+            await expectNoAllocation((n) => {
+                for (let i = 0; i < n; i++) {
+                    if (position.get() >= end) {
+                        position.set(0);
                     }
-                },
-                300_000,
-                0,
-                restartBytesSent(rig),
-            );
+                    rig.sender.doWork();
+                }
+            }, 300_000);
             expect(sink.sends).toBeGreaterThan(destinations * 100_000);
             expect(rig.errors).toEqual([]);
         } finally {
@@ -295,19 +280,14 @@ describe('MDC sender paths', () => {
             const { rig, sink, end } = newMdcRig(destinations, 'dynamic');
             const position = rig.senderPosition;
             try {
-                await expectNoAllocation(
-                    (n) => {
-                        for (let i = 0; i < n; i++) {
-                            if (position.get() >= end) {
-                                position.set(0);
-                            }
-                            rig.sender.doWork();
+                await expectNoAllocation((n) => {
+                    for (let i = 0; i < n; i++) {
+                        if (position.get() >= end) {
+                            position.set(0);
                         }
-                    },
-                    300_000,
-                    0,
-                    restartBytesSent(rig),
-                );
+                        rig.sender.doWork();
+                    }
+                }, 300_000);
                 expect(sink.sends).toBeGreaterThan(destinations * 100_000);
                 expect(rig.errors).toEqual([]);
             } finally {

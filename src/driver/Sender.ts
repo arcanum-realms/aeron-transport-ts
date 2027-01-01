@@ -240,8 +240,8 @@ export class Sender implements Agent {
         }
 
         if (0 !== bytesSent) {
-            // an idle cycle adds nothing, and the read of the total can cost a heap number
-            this.totalBytesSent.getAndAddRelease(bytesSent);
+            // an idle cycle adds nothing, and does not take the stripe of the counter
+            this.totalBytesSent.addIntRelease(bytesSent);
         }
 
         return bytesSent;

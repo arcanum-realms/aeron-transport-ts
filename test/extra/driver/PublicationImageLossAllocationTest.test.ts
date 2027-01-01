@@ -181,8 +181,8 @@ describe('PublicationImageLossAllocationTest', () => {
     }
 
     it('aSpoiledAttemptDoesNotMoveTheLossLoopPastTheSmallIntegersRegression', async () => {
-        // two measurements at 600 ns per iteration pass 2^31, one does not
-        await expectNoAllocationForLossAndRetransmit(300, 1);
+        // three measurements at 400 ns per iteration pass 2^31, and one has room for more than twice its iterations
+        await expectNoAllocationForLossAndRetransmit(200, 2);
     });
 
     it('Adversarial: the NAK of a gap and the insert of its retransmit, over many terms, run last in the file', async () => {

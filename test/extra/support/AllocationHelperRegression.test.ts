@@ -1,7 +1,7 @@
 // Regression tests of test/support/Allocation.ts: it counted minor collections only, so a loop that allocated one heap
 // number (16 bytes) per iteration passed whenever the young generation was larger than its garbage.
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { expectNoAllocation } from '../../support/Allocation.js';
 
 // after the import of the helper, which allows the intrinsics
@@ -88,6 +88,27 @@ function endOfRun(n: number): void {
     }
 }
 
+let sinceRestart = 0;
+
+/** Allocates one heap number per iteration, and counts its iterations since the last restart. */
+function boxesAndCounts(n: number): void {
+    for (let i = 0; i < n; i++) {
+        boxed = i + 0.5;
+    }
+    sinceRestart += n;
+}
+
+/** The helper as it is loaded with this value of `SPOIL_ALLOCATION_ATTEMPTS`, which it reads once. */
+async function helperWith(spoilAttempts: string): Promise<typeof import('../../support/Allocation.js')> {
+    vi.stubEnv('SPOIL_ALLOCATION_ATTEMPTS', spoilAttempts);
+    vi.resetModules();
+    try {
+        return await import('../../support/Allocation.js');
+    } finally {
+        vi.unstubAllEnvs();
+    }
+}
+
 function allocatesNothing(n: number): void {
     for (let i = 0; i < n; i++) {
         small = (small + i) & 0xffff;
@@ -160,6 +181,36 @@ describe('AllocationHelperRegression', () => {
                 nowNs = 2 ** 31;
             }),
         ).rejects.toThrow(/allocat/);
+    });
+
+    it('theProfileOfAFailureStartsFromTheRestartedStateRegression', async () => {
+        const iterations = 300_000;
+        await expect(
+            expectNoAllocation(boxesAndCounts, iterations, 0, () => {
+                sinceRestart = 0;
+            }),
+        ).rejects.toThrow(/allocation sites/);
+        // only the profiled run, and not on from the last attempt and its warm ups
+        expect(sinceRestart).toBe(iterations);
+    });
+
+    it('spoilAllocationAttemptsLosesEveryAttemptButTheLastRegression', async () => {
+        const plain = await helperWith('');
+        const spoiling = await helperWith('1');
+        let restarts = 0;
+        const count = (): void => {
+            restarts++;
+        };
+
+        await plain.expectNoAllocation(allocatesNothing, SPOILED_ITERATIONS, 0, count);
+        expect(restarts).toBeLessThan(plain.MAX_ATTEMPTS);
+        restarts = 0;
+        await spoiling.expectNoAllocation(allocatesNothing, SPOILED_ITERATIONS, 0, count);
+        expect(restarts).toBeGreaterThanOrEqual(spoiling.MAX_ATTEMPTS);
+
+        // and a loop that passes from its first state only fails: what the check is for (issue #92)
+        nowNs = 0;
+        await expect(spoiling.expectNoAllocation(keepsTheTime, CLOCK_ITERATIONS)).rejects.toThrow(/allocat/);
     });
 
     it('aLoopThatIsNeverOptimisedFailsAndSaysSoRegression', async () => {

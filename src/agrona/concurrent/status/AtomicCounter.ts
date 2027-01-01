@@ -27,6 +27,9 @@ import { CountersReader } from './CountersReader.js';
 
 const { SIZE_OF_LONG } = BitUtil;
 
+/** Takes the old value of `addIntRelease`, which nobody reads. One per thread: a module is loaded once in each. */
+const OLD_HALVES = new Int32Array(2);
+
 /**
  * Atomic counter that is backed by an {@link AtomicBuffer} that can be read across threads and processes.
  * <p>
@@ -387,6 +390,19 @@ export class AtomicCounter implements AutoCloseable {
         buffer.putLongRelease(offset, currentValue + increment);
 
         return currentValue;
+    }
+
+    /**
+     * Port-only (spec D127, issue #94): adds to the counter without a `number` of its value, for the byte counters that
+     * pass 2^31: `getAndAddRelease` reads and writes a heap number there wherever V8 does not inline it. The add is one
+     * atomic step over the two `int` halves (`getAndAddLongHalves`), so that it allocates nothing and a reader that
+     * takes the stripe (`get`) never sees one half of it. It is not range checked (D5): a counter of bytes stays far
+     * below 2^53, and `get` throws above it.
+     *
+     * @param increment an `int` in [0, 2^31 - 1].
+     */
+    public addIntRelease(increment: number): void {
+        this.buffer.getAndAddLongHalves(this.counterOffset, increment, OLD_HALVES);
     }
 
     /**

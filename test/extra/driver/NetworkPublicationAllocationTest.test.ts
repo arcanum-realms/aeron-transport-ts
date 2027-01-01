@@ -12,13 +12,11 @@ import { Configuration } from '../../../src/driver/Configuration.js';
 import { expectNoAllocation } from '../../support/Allocation.js';
 import { SenderRig } from '../../support/SenderRig.js';
 
-// Without inlining, at a large position and time (spec D127, D141): a data frame makes two heap numbers of the byte
-// counter, its read and its new value, on every version, and from node 25 one more of the sender's time. An idle cycle
-// makes none on node 22 and, from node 25, the one of the time.
+// Without inlining, at a large position and time (spec D127, D141): from node 25 a cycle makes one heap number of the
+// sender's time, with or without a data frame, and none on node 22. The byte counter makes none (issue #94).
 const NO_INLINING = undefined !== process.env['AERON_TEST_NO_INLINING'];
 const ONE_MORE = Number(process.versions.node.split('.')[0]) > 22 ? 1 : 0;
-const IDLE_HEAP_NUMBERS = NO_INLINING ? ONE_MORE : 0;
-const DATA_HEAP_NUMBERS = NO_INLINING ? 2 + ONE_MORE : 0;
+const LARGE_HEAP_NUMBERS = NO_INLINING ? ONE_MORE : 0;
 const ITERATIONS = 300_000;
 const FRAME = 1024;
 const FRAMES = 40;
@@ -57,14 +55,6 @@ function newRig(): number {
     return end;
 }
 
-/**
- * Puts the counter of the bytes sent back to 0, before each measurement: 6 of them pass 2^31, above which the counter is
- * two heap numbers per data frame (spec D127, issue #92).
- */
-function restartBytesSent(): void {
-    (rig.context.systemCounters() as SystemCounters).get(SystemCounterDescriptor.BYTES_SENT).set(0);
-}
-
 afterEach(() => {
     expect(rig.errors).toEqual([]);
     rig.close();
@@ -76,19 +66,14 @@ describe('NetworkPublicationAllocationTest', () => {
         const sender = rig.sender;
         const position = rig.senderPosition;
 
-        await expectNoAllocation(
-            (n) => {
-                for (let i = 0; i < n; i++) {
-                    if (position.get() >= end) {
-                        position.set(0);
-                    }
-                    sender.doWork();
+        await expectNoAllocation((n) => {
+            for (let i = 0; i < n; i++) {
+                if (position.get() >= end) {
+                    position.set(0);
                 }
-            },
-            ITERATIONS,
-            0,
-            restartBytesSent,
-        );
+                sender.doWork();
+            }
+        }, ITERATIONS);
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
     });
@@ -135,7 +120,7 @@ describe('NetworkPublicationAllocationTest', () => {
                 }
             },
             ITERATIONS,
-            IDLE_HEAP_NUMBERS,
+            LARGE_HEAP_NUMBERS,
         );
     });
 
@@ -166,8 +151,7 @@ describe('NetworkPublicationAllocationTest', () => {
                 }
             },
             ITERATIONS,
-            DATA_HEAP_NUMBERS,
-            restartBytesSent,
+            LARGE_HEAP_NUMBERS,
         );
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS / 2);
@@ -180,17 +164,11 @@ describe('NetworkPublicationAllocationTest', () => {
         const publication = rig.publication;
         const termId = rig.initialTermId;
 
-        await expectNoAllocation(
-            (n) => {
-                for (let i = 0; i < n; i++) {
-                    publication.resend(termId, (i & 15) * FRAME, 2 * FRAME);
-                }
-            },
-            ITERATIONS,
-            0,
-            // the counter of the retransmitted bytes passes 2^31 in the third measurement (issue #92)
-            () => rig.retransmittedBytes.set(0),
-        );
+        await expectNoAllocation((n) => {
+            for (let i = 0; i < n; i++) {
+                publication.resend(termId, (i & 15) * FRAME, 2 * FRAME);
+            }
+        }, ITERATIONS);
 
         expect(sink.sends).toBeGreaterThan(ITERATIONS);
     });

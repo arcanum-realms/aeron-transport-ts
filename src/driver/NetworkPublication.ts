@@ -659,7 +659,7 @@ export class NetworkPublication implements RetransmitSender, DriverManagedResour
 
             if (totalBytesSent > 0) {
                 this.retransmitsSent.incrementRelease();
-                this.retransmittedBytes.getAndAddRelease(totalBytesSent);
+                this.retransmittedBytes.addIntRelease(totalBytesSent);
             }
         }
     }

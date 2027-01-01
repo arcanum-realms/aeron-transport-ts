@@ -59,6 +59,7 @@ export const NO_INLINING_TESTS: readonly string[] = [
     'test/extra/driver/MulticastFlowControlAllocationTest.test.ts',
     'test/extra/driver/NameResolutionExtraTest.test.ts',
     'test/extra/driver/NetworkPublicationAllocationTest.test.ts',
+    'test/extra/driver/ByteCounterAllocationRegression.test.ts',
     'test/extra/driver/PublicationImageAllocationTest.test.ts',
     'test/extra/driver/PublicationImageLossAllocationTest.test.ts',
     'test/extra/driver/PublicationImageTimestampAllocationTest.test.ts',

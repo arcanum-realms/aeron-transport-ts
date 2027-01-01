@@ -366,6 +366,8 @@ async function measureAttempts(
             break;
         }
     }
+    // as every measurement: a profile of the state that the attempts left would show what they had grown past 2^31
+    restart?.();
     attempts.push(`allocation sites: ${await allocationSites(run, n)}`);
     return false;
 }

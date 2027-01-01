@@ -128,7 +128,10 @@ export class Receiver implements Agent {
         }
 
         const bytesReceived = this.dataTransportPoller.pollTransports();
-        this.totalBytesReceived.getAndAddOrdered(bytesReceived);
+        if (0 !== bytesReceived) {
+            // an idle cycle adds nothing, and does not take the stripe of the counter
+            this.totalBytesReceived.addIntRelease(bytesReceived);
+        }
 
         const publicationImages = this.publicationImages;
         for (let lastIndex = publicationImages.length - 1, i = lastIndex; i >= 0; i--) {

@@ -3,25 +3,38 @@ import { describe, expect, it } from 'vitest';
 import { CountersManager } from '../../../../src/agrona/concurrent/status/CountersManager.js';
 import { UnsafeBuffer } from '../../../../src/agrona/concurrent/UnsafeBuffer.js';
 import { StandardCharsets } from '../../../../src/agrona/jdkLang.js';
+import { LogBuffers } from '../../../../src/client/LogBuffers.js';
 import { LogBufferDescriptor } from '../../../../src/client/logbuffer/LogBufferDescriptor.js';
 import { MemoryLogFactory } from '../../../../src/driver/buffer/MemoryLogFactory.js';
+import type { RawLog } from '../../../../src/driver/buffer/RawLog.js';
 import { assertThrows } from '../../../support/Assertions.js';
 
 const { TERM_MIN_LENGTH, LOG_META_DATA_LENGTH, PARTITION_COUNT } = LogBufferDescriptor;
 const PAGE = 4096;
 
-function newFactory(singleBufferLimit?: number): { factory: MemoryLogFactory; mapped: () => number } {
+function newFactory(
+    singleBufferLimit?: number,
+    sharedBetweenThreads?: boolean,
+): { factory: MemoryLogFactory; mapped: () => number } {
     const manager = new CountersManager(
         new UnsafeBuffer(new ArrayBuffer(4096)),
         new UnsafeBuffer(new ArrayBuffer(1024)),
         StandardCharsets.US_ASCII,
     );
     const counter = manager.newCounter('mapped');
-    return { factory: new MemoryLogFactory(PAGE, null, counter, singleBufferLimit), mapped: () => counter.get() };
+    const factory = new MemoryLogFactory(PAGE, null, counter, singleBufferLimit, sharedBetweenThreads);
+    return { factory, mapped: () => counter.get() };
+}
+
+/** The client's view of a log, once the driver has written the two lengths that the client checks. */
+function clientOf(factory: MemoryLogFactory, log: RawLog, termLength: number): LogBuffers {
+    LogBufferDescriptor.termLength(log.metaData(), termLength);
+    LogBufferDescriptor.pageSize(log.metaData(), PAGE);
+    return new LogBuffers(log.fileName(), factory);
 }
 
 describe('MemoryLogFactoryExtraTest', () => {
-    it('a log is three terms and the meta data in the last bytes of one shared buffer, as the log file is', () => {
+    it('a log is three terms and the meta data in the last bytes of one buffer, as the log file is', () => {
         const { factory, mapped } = newFactory();
         const log = factory.newPublication(7, TERM_MIN_LENGTH, false);
 
@@ -82,5 +95,39 @@ describe('MemoryLogFactoryExtraTest', () => {
             expect(term.getLongVolatile(0)).toBe(0);
         }
         log.metaData().verifyAlignment();
+    });
+
+    it('theLogsAreOnPlainBuffersUnlessThreadsShareThemRegression', () => {
+        for (const singleBufferLimit of [undefined, TERM_MIN_LENGTH]) {
+            for (const shared of [false, true]) {
+                const { factory } = newFactory(singleBufferLimit, shared ? true : undefined);
+                const log = factory.newImage(1, TERM_MIN_LENGTH, false);
+                const client = clientOf(factory, log, TERM_MIN_LENGTH);
+                const windows = [log.metaData(), ...log.termBuffers()];
+                windows.push(client.metaDataBuffer(), ...client.duplicateTermBuffers());
+                for (const window of windows) {
+                    expect(window.byteArray().buffer).toBeInstanceOf(shared ? SharedArrayBuffer : ArrayBuffer);
+                }
+                factory.close();
+            }
+        }
+    });
+
+    // V8 runs no collection in time for freed SharedArrayBuffers: all of them waited, some GB of them
+    it('freedLogsDoNotPileUpWaitingForCollectionRegression', async () => {
+        const { factory } = newFactory();
+        let collected = 0;
+        const registry = new FinalizationRegistry(() => ++collected);
+        const made = 400;
+        let mostWaiting = 0;
+        for (let i = 0; i < made; i++) {
+            const log = factory.newPublication(i, 4 * 1024 * 1024, false);
+            const client = clientOf(factory, log, 4 * 1024 * 1024);
+            registry.register(client.metaDataBuffer().byteArray().buffer, i);
+            log.free();
+            await new Promise<void>((resolve) => setImmediate(resolve)); // a finalization runs as a task of its own
+            mostWaiting = Math.max(mostWaiting, i + 1 - collected);
+        }
+        expect(mostWaiting).toBeLessThan(made / 4);
     });
 });

@@ -33,7 +33,10 @@ const { CACHE_LINE_LENGTH, align } = BitUtil;
 const PUBLICATIONS = 'publications';
 const IMAGES = 'images';
 
-/** The meta data and the terms of the log are windows on `SharedArrayBuffer`s (spec D16), so that a worker can map them. */
+/**
+ * The meta data and the terms of the log are windows on `ArrayBuffer`s, or on `SharedArrayBuffer`s (spec D16) when the
+ * factory is told that the clients of the logs run in another thread (spec D143).
+ */
 class MemoryRawLog implements RawLog {
     private readonly _termLength: number = 0;
     private readonly logName: string;
@@ -58,6 +61,7 @@ class MemoryRawLog implements RawLog {
         filePageSize: number,
         singleBufferLimit: number,
         mappedBytesCounter: AtomicCounter,
+        sharedBetweenThreads: boolean,
     ) {
         this.factory = factory;
         this.logName = logName;
@@ -65,19 +69,20 @@ class MemoryRawLog implements RawLog {
         this._termLength = termLength;
         this.mappedBytesCounter = mappedBytesCounter;
 
+        const allocate = sharedBetweenThreads ? BufferUtil.allocateShared : BufferUtil.allocateDirectAligned;
         if (logLength <= singleBufferLimit) {
-            const buffer = BufferUtil.allocateShared(logLength, CACHE_LINE_LENGTH);
+            const buffer = allocate(logLength, CACHE_LINE_LENGTH);
             for (let i = 0; i < PARTITION_COUNT; i++) {
                 this.termBufferWindows[i] = new UnsafeBuffer(buffer, i * termLength, termLength);
             }
             this.logMetaDataBuffer = new UnsafeBuffer(buffer, logLength - LOG_META_DATA_LENGTH, LOG_META_DATA_LENGTH);
         } else {
             for (let i = 0; i < PARTITION_COUNT; i++) {
-                const buffer = BufferUtil.allocateShared(termLength, CACHE_LINE_LENGTH);
+                const buffer = allocate(termLength, CACHE_LINE_LENGTH);
                 this.termBufferWindows[i] = new UnsafeBuffer(buffer, 0, termLength);
             }
             const metaDataMappingLength = align(LOG_META_DATA_LENGTH, filePageSize);
-            const metaDataMappedBuffer = BufferUtil.allocateShared(metaDataMappingLength, CACHE_LINE_LENGTH);
+            const metaDataMappedBuffer = allocate(metaDataMappingLength, CACHE_LINE_LENGTH);
             this.logMetaDataBuffer = new UnsafeBuffer(
                 metaDataMappedBuffer,
                 metaDataMappingLength - LOG_META_DATA_LENGTH,
@@ -135,6 +140,7 @@ export class MemoryLogFactory implements LogFactory {
     private readonly errorHandler: ErrorHandler | null;
     private readonly mappedBytesCounter: AtomicCounter;
     private readonly singleBufferLimit: number = 0;
+    private readonly sharedBetweenThreads: boolean = false;
     private readonly logs = new Map<string, MemoryRawLog>();
 
     /**
@@ -142,17 +148,21 @@ export class MemoryLogFactory implements LogFactory {
      * @param errorHandler       for the logs (kept for the signature of `FileStoreLogFactory`).
      * @param mappedBytesCounter to count the bytes of the live logs in.
      * @param singleBufferLimit  the largest log that is one buffer (Java: `Integer.MAX_VALUE`, the limit of one mapping).
+     * @param sharedBetweenThreads whether the clients of the logs run in another thread than the driver. Only then are
+     * the logs `SharedArrayBuffer`s: V8 collects a freed one very late, so that they pile up (spec D143).
      */
     public constructor(
         filePageSize: number,
         errorHandler: ErrorHandler | null,
         mappedBytesCounter: AtomicCounter,
         singleBufferLimit: number = Integer.MAX_VALUE,
+        sharedBetweenThreads: boolean = false,
     ) {
         this.filePageSize = filePageSize;
         this.errorHandler = errorHandler;
         this.mappedBytesCounter = mappedBytesCounter;
         this.singleBufferLimit = singleBufferLimit;
+        this.sharedBetweenThreads = sharedBetweenThreads;
     }
 
     /**
@@ -222,6 +232,7 @@ export class MemoryLogFactory implements LogFactory {
             this.filePageSize,
             this.singleBufferLimit,
             this.mappedBytesCounter,
+            this.sharedBetweenThreads,
         );
         this.logs.set(logName, log);
 
